@@ -1,142 +1,73 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<title>ABR Live Camera</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 16px; background: #111; color: #eee; }
-  video { width: 100%; max-width: 960px; background: #000; display: block; }
-  #stats { font: 14px/1.6 monospace; margin: 10px 0; }
-  #stats b { color: #7fd; }
-  button { margin: 2px 4px 2px 0; padding: 4px 10px; }
-  button.on { background: #7fd; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adaptive-Bitrate Live Camera</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<video id="v" controls autoplay muted playsinline></video>
-<div id="stats">loading…</div>
-<div id="levels"></div>
-<div style="margin-top:8px">
-  <button id="csv">Download log (CSV)</button>
-  <button id="clear">Clear log</button>
-  <button id="native">Actual pixel size: off</button>
-  <span id="count"></span>
-</div>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
-<script src="hybrid_abr.js"></script>
-<script>
-// URL options: ?sync=2 (live sync in segments, default 3)  ?src=/hls/master.m3u8
-//              ?abr=custom (team Hybrid ABR controller, web/hybrid_abr.js)  default: hls.js ABR
-const q = new URLSearchParams(location.search);
-const src = q.get('src') || '/hls/master.m3u8';
-const sync = parseInt(q.get('sync') || '3', 10);
-const abrMode = q.get('abr') === 'custom' ? 'custom' : 'default';
-const customOk = abrMode === 'custom' && typeof HybridAbr !== 'undefined';
-const v = document.getElementById('v');
-const log = [];          // one row per second
-if (abrMode === 'custom' && !customOk) console.warn('hybrid_abr.js not found: using the hls.js ABR');
-let lastFragKbps = 0, stalls = 0, switches = 0;
+  <header class="topbar">
+    <div class="brand">
+      <span id="status-dot" class="dot"></span>
+      <span id="backend-badge" class="badge">GStreamer</span>
+    </div>
+    <div class="telemetry">
+      <span>CPU <b id="t-cpu">-</b></span>
+      <span>Temp <b id="t-temp">-</b></span>
+      <span>Free RAM <b id="t-ram">-</b></span>
+      <span>Viewers <b id="t-viewers">-</b></span>
+    </div>
+  </header>
 
-let hls = null, t0 = Date.now(), status = 'waiting for stream…';
+  <main class="layout">
+    <section class="card">
+      <div id="video-wrap" class="video-wrap">
+        <video id="v" controls autoplay muted playsinline></video>
+      </div>
+      <div class="toolbar">
+        <div id="levels" class="group"></div>
+        <div class="group">
+          <select id="preset" title="ABR Profile">
+            <option value="balanced">ABR: Balanced</option>
+            <option value="low_latency">ABR: Low Latency</option>
+            <option value="quality">ABR: High Quality</option>
+            <option value="hlsjs_default">ABR: hls.js Default</option>
+          </select>
+          <button id="osd-btn" class="on" title="Toggle live timestamp overlay">OSD: ON</button>
+          <button id="snap-btn" title="Download 720p JPEG snapshot">Snapshot</button>
+          <button id="native">1:1 Pixels: OFF</button>
+          <button id="toggle-stats" class="on">Stats</button>
+        </div>
+      </div>
+    </section>
 
-function paint() {
-  document.querySelectorAll('#levels button').forEach(b => {
-    const i = +b.dataset.idx;
-    b.classList.toggle('on', hls && (hls.autoLevelEnabled ? i === -1 : i === hls.currentLevel));
-  });
-}
+    <aside class="sidebar">
+      <section id="stats-card" class="card">
+        <div class="card-head">
+          <span>Stream Diagnostics</span>
+          <span id="count" class="muted">0 rows</span>
+        </div>
+        <div class="card-body">
+          <div class="stats-grid">
+            <div class="stat-box"><div class="k">Rendition</div><div id="st-res" class="v">-</div></div>
+            <div class="stat-box"><div class="k">BW Estimate</div><div id="st-bw" class="v">-</div></div>
+            <div class="stat-box"><div class="k">Buffer</div><div id="st-buf" class="v">-</div></div>
+            <div class="stat-box"><div class="k">Live Latency</div><div id="st-lat" class="v">-</div></div>
+          </div>
+          <div id="stats">waiting for stream…</div>
+          <div class="group">
+            <button id="csv">Download CSV</button>
+            <button id="clear">Clear Log</button>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
 
-function start() {
-  const cfg = { liveSyncDurationCount: sync, liveMaxLatencyDurationCount: sync + 3 };
-  if (customOk) cfg.abrController = HybridAbr.makeController(Hls);   // team ABR instead of the hls.js one
-  hls = new Hls(cfg);
-  hls.loadSource(src);
-  hls.attachMedia(v);
-
-  hls.on(Hls.Events.MANIFEST_PARSED, () => {
-    status = 'playing';
-    const box = document.getElementById('levels');
-    box.innerHTML = '';
-    const mk = (label, idx) => {
-      const b = document.createElement('button');
-      b.textContent = label;
-      b.onclick = () => { hls.currentLevel = idx; paint(); };
-      b.dataset.idx = idx;
-      box.appendChild(b);
-    };
-    mk('Auto', -1);
-    hls.levels.forEach((l, i) => mk(l.height + 'p', i));
-    paint();
-    v.play().catch(() => {});
-  });
-
-  hls.on(Hls.Events.LEVEL_SWITCHED, () => { switches++; paint(); });
-  hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
-    const s = d.frag.stats, ms = s.loading.end - s.loading.start;
-    if (ms > 0) lastFragKbps = Math.round(s.loaded * 8 / ms);   // bits/ms = kbit/s
-  });
-  hls.on(Hls.Events.ERROR, (_, d) => {
-    if (d.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) stalls++;
-    if (!d.fatal) return;
-    if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
-    // stream not up yet (e.g. Pi still booting) or lost: retry every 3 s
-    status = 'stream unavailable (' + d.details + '), retrying…';
-    hls.destroy(); hls = null;
-    setTimeout(start, 3000);
-  });
-}
-
-if (!Hls.isSupported()) {
-  v.src = src;           // Safari native HLS, no stats
-} else {
-  start();
-  setInterval(() => {
-    if (!hls || !hls.levels || !hls.levels.length) {
-      document.getElementById('stats').textContent = status;
-      return;
-    }
-    const lvl = hls.levels[hls.currentLevel];
-    const buf = v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0;
-    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
-    const row = {
-      t_s: ((Date.now() - t0) / 1000).toFixed(0),
-      clock: new Date().toLocaleTimeString('en-GB'),
-      level: lvl ? lvl.height + 'p' : '-',
-      decoded: v.videoWidth + 'x' + v.videoHeight,
-      level_kbps: lvl ? Math.round(lvl.bitrate / 1000) : 0,
-      est_kbps: Math.round(hls.bandwidthEstimate / 1000),
-      frag_kbps: lastFragKbps,
-      buffer_s: buf.toFixed(2),
-      latency_s: (hls.latency || 0).toFixed(2),
-      dropped: q.droppedVideoFrames || 0,
-      stalls, switches,
-      mode: hls.autoLevelEnabled ? (customOk ? 'custom' : 'auto') : 'manual'
-    };
-    log.push(row);
-    document.getElementById('stats').innerHTML =
-      `level <b>${row.level}</b> (${row.level_kbps} kb/s) · decoded <b>${row.decoded}</b> · estimate <b>${row.est_kbps}</b> kb/s · ` +
-      `last segment <b>${row.frag_kbps}</b> kb/s<br>buffer <b>${row.buffer_s}</b> s · latency <b>${row.latency_s}</b> s · ` +
-      `dropped ${row.dropped} · stalls ${stalls} · switches ${switches} · sync ${sync} seg · ${row.mode}`;
-    document.getElementById('count').textContent = log.length + ' rows';
-  }, 1000);
-}
-
-document.getElementById('csv').onclick = () => {
-  if (!log.length) return;
-  const cols = Object.keys(log[0]);
-  const text = [cols.join(','), ...log.map(r => cols.map(c => r[c]).join(','))].join('\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  a.download = 'abr_log_' + new Date().toISOString().slice(0, 19).replace(/:/g, '') + '.csv';
-  a.click();
-};
-document.getElementById('native').onclick = (e) => {
-  const on = v.style.width !== 'auto';
-  v.style.width = on ? 'auto' : '';
-  v.style.maxWidth = on ? 'none' : '';
-  e.target.textContent = 'Actual pixel size: ' + (on ? 'on' : 'off');
-};
-document.getElementById('clear').onclick = () => { log.length = 0; stalls = 0; switches = 0; };
-</script>
+  <!-- Vendored locally: works 100% offline / LAN-only with zero CDN dependency -->
+  <script src="vendor/hls.min.js"></script>
+  <script src="hybrid_abr.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

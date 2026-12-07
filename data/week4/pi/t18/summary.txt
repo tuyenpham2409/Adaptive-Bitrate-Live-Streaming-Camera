@@ -1,0 +1,29 @@
+=== T18 ABR N=1 (09:44:44) ===
+viewers: 1, duration 90 s, segments downloaded: 91, HTTP errors: 0
+aggregate download rate: 2662 kbit/s
+viewer 1: 91 segs, mean 21784 kbit/s, download p50 0.08 s p95 0.31 s, late 0, renditions {'720p': 91}
+=== T18 ABR N=2 (09:46:14) ===
+viewers: 2, duration 90 s, segments downloaded: 179, HTTP errors: 0
+aggregate download rate: 5238 kbit/s
+viewer 1: 91 segs, mean 17676 kbit/s, download p50 0.12 s p95 0.40 s, late 0, renditions {'720p': 91}
+viewer 2: 88 segs, mean 17076 kbit/s, download p50 0.12 s p95 0.40 s, late 0, renditions {'720p': 88}
+=== T18 ABR N=3 (09:47:44) ===
+viewers: 3, duration 90 s, segments downloaded: 261, HTTP errors: 0
+aggregate download rate: 7636 kbit/s
+viewer 1: 90 segs, mean 12503 kbit/s, download p50 0.14 s p95 0.50 s, late 1, renditions {'720p': 90}
+viewer 2: 87 segs, mean 12088 kbit/s, download p50 0.14 s p95 0.52 s, late 1, renditions {'720p': 87}
+viewer 3: 84 segs, mean 12401 kbit/s, download p50 0.16 s p95 0.44 s, late 0, renditions {'720p': 84}
+=== T18 ABR N=5 (09:49:15) ===
+viewers: 5, duration 90 s, segments downloaded: 425, HTTP errors: 0
+aggregate download rate: 12435 kbit/s
+viewer 1: 91 segs, mean 11006 kbit/s, download p50 0.20 s p95 0.60 s, late 0, renditions {'720p': 91}
+viewer 2: 88 segs, mean 11040 kbit/s, download p50 0.19 s p95 0.53 s, late 1, renditions {'720p': 88}
+viewer 3: 85 segs, mean 10850 kbit/s, download p50 0.19 s p95 0.60 s, late 1, renditions {'720p': 85}
+viewer 4: 82 segs, mean 10959 kbit/s, download p50 0.20 s p95 0.52 s, late 1, renditions {'720p': 82}
+viewer 5: 79 segs, mean 10458 kbit/s, download p50 0.20 s p95 0.76 s, late 1, renditions {'720p': 79}
+=== T18 FIXED 720p N=3 (09:50:45) ===
+viewers: 3, duration 90 s, segments downloaded: 264, HTTP errors: 0
+aggregate download rate: 7725 kbit/s
+viewer 1: 91 segs, mean 12549 kbit/s, download p50 0.16 s p95 0.47 s, late 2, renditions {'720p': 91}
+viewer 2: 88 segs, mean 11954 kbit/s, download p50 0.18 s p95 0.63 s, late 0, renditions {'720p': 88}
+viewer 3: 85 segs, mean 12641 kbit/s, download p50 0.17 s p95 0.48 s, late 1, renditions {'720p': 85}

@@ -1,0 +1,5 @@
+881 frames in 30.0 s -> 29.37 fps (expected 30)
+frame interval: median 36.0 ms, std 1.99 ms, p99 36.0 ms, max 37.0 ms
+gaps: 0, missing frames: 0 (0.00 %)
+exact duplicates: 0 (0.00 %)
+lowest frames in any whole second: 29

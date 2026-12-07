@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+
+*.mkv
+sync_clip.mp4
+.~lock.*

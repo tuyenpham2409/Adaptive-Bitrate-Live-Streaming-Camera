@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main, week4-all, week5]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify JS Hybrid ABR matches Python model (4000 vectors)
+        run: node tests/test_abr_port.js
+      - name: Check Python syntax across daemon, tools, and models
+        run: python3 -m py_compile daemon/abrcam_daemon.py tools/*.py models/*.py
+      - name: Check shell script syntax
+        run: bash -n scripts/*.sh
