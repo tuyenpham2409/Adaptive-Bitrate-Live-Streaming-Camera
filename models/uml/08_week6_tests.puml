@@ -1,0 +1,26 @@
+@startuml
+title Week 6: tests T31-T35 on the board and who runs them
+skinparam defaultFontSize 11
+skinparam shadowing false
+actor "Doanh (WP1)" as D
+actor "Tuyen (WP2)" as T
+actor "Van (WP3)" as V
+node "Raspberry Pi 4" as PI {
+  component "abrcam-daemon\n(config.json / config_single720.json)" as DM
+  component "tc tbf on wlan0\n(scripts/tc_steps.sh)" as TC
+  component "scripts/seg_rates.sh" as SR
+  component "scripts/soak_log.sh" as SL
+}
+node "Laptop" as LP {
+  component "Chrome: /?abr=custom&sync=3\n(CSV log)" as CH
+  component "models/: SystemC v4,\nw6_ladder_sim.py" as MD
+}
+D --> SR : T31 segment rate per rendition\n(vs SystemC v4)
+D --> DM : T34 single 720p baseline
+V --> TC : T33 9 x 60 s sweep, 400k ladder + catch-up
+V --> CH
+V --> MD : prediction before the run
+T --> SL : T32 1-hour soak (+ Wi-Fi drop at 30 min)
+T --> DM : T35 install from clean clone
+SR ..> MD : measured vs model
+@enduml

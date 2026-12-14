@@ -23,3 +23,10 @@ Measured logs are in `data/week3/` (A = 2 s segments, B = 1 s / sync 3 (chosen),
 | `../web/hybrid_abr.js` | the same algorithm for the browser (loaded by `index.html?abr=custom`) |
 | `../tests/test_abr_port.js` | `node tests/test_abr_port.js`: JS and Python give the same decisions |
 | `../e2e/` | end-to-end test of the page in headless Chrome |
+
+## Week 6
+- `abr_pipeline_v4.cpp` + `run_systemc_v4.sh`: SystemC model of the week-5 GStreamer pipeline with exact MPEG-TS / fMP4
+  packetization (PES, AUD, SPS/PPS, PCR, PAT/PMT/SDT) and a tc link check -> `results/week6/systemc_v4.csv`.
+- `w6_ladder_sim.py`: closed-loop Hybrid ABR on the T30 tc schedule with the SystemC wire rates (500k vs 400k vs 350k 360p,
+  single-bitrate 720p baseline) -> `results/week6/w6_ladder_sim.csv`, `fig_w6_ladder_sim.png`.
+- UML `06_level3_component`, `07_daemon_state`, `08_week6_tests`.

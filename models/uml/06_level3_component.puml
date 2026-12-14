@@ -1,0 +1,46 @@
+@startuml
+title Week 5-6: Level-3 hardware pipeline (GStreamer daemon on Raspberry Pi 4)
+skinparam componentStyle rectangle
+skinparam defaultFontSize 11
+skinparam shadowing false
+node "Raspberry Pi 4 (abr-cam)" {
+  component "USB webcam\n(UVC, MJPEG 1280x720@30)" as CAM
+  component "USB mic\n(ALSA, auto-discovered)" as MIC
+  package "abrcam_daemon.py (systemd Type=notify, WatchdogSec=15)" {
+    component "v4l2src -> tee jtee" as SRC
+    component "appsink\nJPEG snapshot (0 CPU)" as SNAP
+    package "V4L2 M2M hardware (bcm2835-codec / ISP)" #EEF5FB {
+      component "v4l2jpegdec\n(HW MJPEG decode)" as DEC
+      component "3x v4l2convert\n(HW scale 720/540/360)" as CONV
+      component "3x v4l2h264enc\n2500k / 1200k / 400k*\nGOP 30" as ENC
+    }
+    component "capssetter bt709\n-> tee vtee" as CAPS
+    component "audioconvert -> resample\n-> avenc_aac 128k (x1)\n-> tee atee" as AAC
+    component "3x hlssink2\n(MPEG-TS, 1 s, 6 in playlist)" as HLS
+    component "master.m3u8 writer\nBANDWIDTH from config*" as MASTER
+    component "REST API 127.0.0.1:8080\n/health /telemetry /snapshot /osd" as API
+    component "watchdog thread\nsd_notify + playlist age" as WD
+  }
+  database "/dev/shm/hls (tmpfs)" as SHM
+  component "Nginx :443 (HTTP/2, TLS,\nBasic Auth), :80 -> 301" as NGX
+}
+node "Viewer (laptop / phone)" {
+  component "web/index.html + app.js\nhls.js 1.7.4 (local)\nHybrid ABR + live catch-up*" as WEB
+}
+CAM --> SRC : MJPEG
+SRC --> SNAP
+SRC --> DEC
+DEC --> CAPS : NV12 (dmabuf)
+CAPS --> CONV
+CONV --> ENC
+ENC --> HLS : H.264 + h264parse
+MIC --> AAC : PCM 48 kHz
+AAC --> HLS : shared AAC (tee)
+HLS --> SHM
+MASTER --> SHM
+SHM --> NGX
+API <-- NGX : /api/
+NGX --> WEB : HTTPS
+WD ..> API
+note bottom of WEB : * = changed in week 6\n(360p 500k -> 400k, TS-aware BANDWIDTH,\nmaxLiveSyncPlaybackRate 1.1)
+@enduml

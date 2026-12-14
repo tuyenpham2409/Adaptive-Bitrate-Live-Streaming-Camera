@@ -15,8 +15,8 @@
   "prefer_hw": true,
   "zero_copy_dmabuf": true,
   "renditions": [
-    {"name": "720p", "width": 1280, "height": 720, "bitrate_kbps": 2500},
-    {"name": "540p", "width": 960,  "height": 540, "bitrate_kbps": 1200},
-    {"name": "360p", "width": 640,  "height": 360, "bitrate_kbps": 500}
+    {"name": "720p", "width": 1280, "height": 720, "bitrate_kbps": 2500, "bandwidth_kbps": 3043},
+    {"name": "540p", "width": 960, "height": 540, "bitrate_kbps": 1200, "bandwidth_kbps": 1575},
+    {"name": "360p", "width": 640, "height": 360, "bitrate_kbps": 400, "bandwidth_kbps": 670}
   ]
 }

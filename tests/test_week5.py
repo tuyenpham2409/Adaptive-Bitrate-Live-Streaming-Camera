@@ -22,9 +22,14 @@ class TestWeek5Unit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = dm.write_master_playlist(d, cfg["renditions"], 128)
             txt = open(p).read()
-            self.assertIn("BANDWIDTH=2890800,RESOLUTION=1280x720", txt)
-            self.assertIn("BANDWIDTH=1460800,RESOLUTION=960x540", txt)
-            self.assertIn("BANDWIDTH=690800,RESOLUTION=640x360", txt)
+            # week 6: explicit TS-aware bandwidth_kbps in config.json
+            self.assertIn("BANDWIDTH=3043000,RESOLUTION=1280x720", txt)
+            self.assertIn("BANDWIDTH=1575000,RESOLUTION=960x540", txt)
+            self.assertIn("BANDWIDTH=670000,RESOLUTION=640x360", txt)
+        # without bandwidth_kbps the week-3/4 formula (video + audio) * 1.1 is kept
+        with tempfile.TemporaryDirectory() as d:
+            r = [{"name": "360p", "width": 640, "height": 360, "bitrate_kbps": 500}]
+            self.assertIn("BANDWIDTH=690800,", open(dm.write_master_playlist(d, r, 128)).read())
 
     def test_v4l2_allowlist_blocks_arbitrary_input(self):
         ok, msg = dm.set_v4l2_control("/dev/video0", "evil;rm -rf /", 1)

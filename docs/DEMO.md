@@ -1,14 +1,16 @@
-# Demo script (about 6 minutes)
+# Demo script (about 6 minutes) — updated week 6 for the GStreamer daemon
 
-Prepare: Pi powered, laptop on the same network, `http://<pi-ip>/?abr=custom&sync=3` open full screen in one tab, a second terminal ssh'd to the Pi. Rehearse once; do not rely on a first run.
+Prepare: Pi powered (5 V/3 A), laptop on the same hotspot, `https://<pi-ip>/?abr=custom&sync=3` open full screen
+(log in once, accept the certificate), a second terminal ssh'd to the Pi in the repo folder. Rehearse once; never rely on a first run.
+Before starting: `systemctl is-active abrcam-daemon` (active), `cat /dev/shm/hls/master.m3u8` (3 renditions), `vcgencmd get_throttled` (0x0).
 
 | min | What to show | What to say | If it goes wrong |
 |---|---|---|---|
-| 0:00 | Unplug and plug the Pi power, start a stopwatch | Boot to live video takes about 53 s, no keyboard or login needed (systemd) | Show the recorded boot time from the week-3 report |
-| 1:00 | The page: live video, level, estimate, buffer, latency about 3 s | 3 renditions, 1 s fMP4 segments, hardware H.264, latency 9 s (week 2) -> 3.2 s (week 3) | - |
-| 2:00 | `sudo scripts/tc_steps.sh wlan0 20` in the terminal; watch the level fall to 540p/360p and come back | The controller drops at once and rises one step at a time after 3 good segments; hls.js default needed about 64 s to rise on the board; the team's controller needs a few seconds in the simulation and in the headless-Chrome test (board numbers in Report week 4) | Use `sudo tc qdisc replace dev wlan0 root tbf rate 1mbit burst 32kbit latency 400ms` by hand, then `sudo tc qdisc del dev wlan0 root` |
-| 3:30 | Second laptop/phone opens the page | Two viewers share the uplink; model and test results for N viewers in the report | Run `tools/viewer_load.py -n 4 -t 30` instead |
-| 4:30 | `sudo pkill -STOP ffmpeg` (hang), wait up to 60 s; show `journalctl -t abr-health` and the stream coming back | systemd restarts a crashed FFmpeg; the health timer also restarts a hung one | `sudo pkill ffmpeg` shows the systemd restart |
-| 5:30 | `python3 tools/stability_report.py` on the 1-hour log, the model figures | Models: UML, SystemC, Python; measured vs simulated | - |
+| 0:00 | Unplug and plug the Pi power, start a stopwatch | systemd starts the daemon at boot; no keyboard or login | Show the week-3 boot measurement (53 s) |
+| 1:00 | The page: live video, telemetry bar (CPU ~91 %, temp ~40 C), level, buffer, latency ~3 s | Level-3 hardware: MJPEG decode, 3 scalers and 3 H.264 encoders on the V4L2 M2M block; one AAC shared by 3 renditions. CPU 225 % (FFmpeg, week 4) -> 91 % | `journalctl -u abrcam-daemon -n 30` |
+| 2:00 | `sudo scripts/tc_steps.sh wlan0 20`; watch the level fall to 540p/360p and come back | Hybrid controller: drops at once, rises one step after 3 good segments (8-9 s on the board vs 64 s with hls.js default); 360p sized for the MPEG-TS overhead (SystemC v4) so 700 kbit/s does not stall | `sudo tc qdisc replace dev wlan0 root tbf rate 1mbit burst 32kbit latency 400ms`, then `sudo tc qdisc del dev wlan0 root` |
+| 3:30 | Snapshot button; a phone opens the page as a second viewer | Snapshot is tapped from the camera MJPEG before decoding (no CPU); viewers share the uplink (T18: 5 viewers, 12.4 Mbit/s) | `tools/viewer_load.py -n 4 -t 30` |
+| 4:30 | `sudo kill -9 $(systemctl show -p MainPID --value abrcam-daemon)`; page recovers | systemd Type=notify + WatchdogSec=15: crash or hang -> new process, live again in ~4 s (T27) | `sudo systemctl restart abrcam-daemon` |
+| 5:30 | Models and reports: UML, SystemC v4 (TS overhead), Python ABR model vs board | Measured vs simulated, who did what | - |
 
-Always end with `sudo tc qdisc del dev wlan0 root` and `sudo pkill -CONT ffmpeg`.
+Always end with `sudo tc qdisc del dev wlan0 root`.

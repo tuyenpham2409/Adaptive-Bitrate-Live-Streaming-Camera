@@ -1,0 +1,20 @@
+{
+  "video_device": "auto",
+  "audio_device": "auto",
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "segment_duration_s": 1,
+  "playlist_length": 6,
+  "hls_dir": "/dev/shm/hls",
+  "api_host": "127.0.0.1",
+  "api_port": 8080,
+  "osd_enabled": false,
+  "osd_prefix": "ABR-CAM ",
+  "audio_bitrate_kbps": 128,
+  "prefer_hw": true,
+  "zero_copy_dmabuf": true,
+  "renditions": [
+    {"name": "720p", "width": 1280, "height": 720, "bitrate_kbps": 2500, "bandwidth_kbps": 3043}
+  ]
+}

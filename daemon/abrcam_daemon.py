@@ -135,10 +135,18 @@ def pick_elements(prefer_hw: bool) -> dict:
 
 
 def write_master_playlist(hls_dir: str, renditions: list, audio_kbps: int) -> str:
-    """Write HLS master.m3u8 matching Week 3/4 BANDWIDTH formula: (video + audio) * 1.1."""
+    """Write HLS master.m3u8.
+
+    Week 6: a rendition may give "bandwidth_kbps" (peak rate on the wire incl. container overhead,
+    from the SystemC v4 model / board test T31). MPEG-TS (hlssink2) adds 5-15 % to the elementary
+    streams, so the week-3/4 formula (video + audio) * 1.1 understated 360p (691 vs ~712-727 kb/s).
+    Without that key the week-3/4 formula is kept."""
     lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"]
     for r in renditions:
-        bw = int((r["bitrate_kbps"] + audio_kbps) * 1100)
+        if r.get("bandwidth_kbps"):
+            bw = int(r["bandwidth_kbps"] * 1000)
+        else:
+            bw = int((r["bitrate_kbps"] + audio_kbps) * 1100)
         lines.append(
             f'#EXT-X-STREAM-INF:BANDWIDTH={bw},RESOLUTION={r["width"]}x{r["height"]},FRAME-RATE=30.000'
         )

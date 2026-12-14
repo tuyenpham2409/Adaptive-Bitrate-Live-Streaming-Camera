@@ -7,6 +7,9 @@
   let abrMode = q.get('abr') === 'default' ? 'default' : 'custom';
   let abrPreset = q.get('preset') || 'balanced';
   let capSize = q.get('cap') === '1';
+  // Week 6: live catch-up. After a stall hls.js plays up to this rate until latency is back at
+  // liveSyncDurationCount segments (week-5 T30: latency stayed ~5.5 s after the 700k stalls). ?catchup=1 disables.
+  const catchup = Math.max(1, parseFloat(q.get('catchup') || '1.1'));
 
   const v = document.getElementById('v');
   const videoWrap = document.getElementById('video-wrap');
@@ -45,6 +48,7 @@
     const cfg = {
       liveSyncDurationCount: sync,
       liveMaxLatencyDurationCount: sync + 3,
+      maxLiveSyncPlaybackRate: catchup,
       liveDurationInfinity: true,
       liveBackBufferLength: 10,
       maxBufferHole: 0.5,
