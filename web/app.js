@@ -10,6 +10,13 @@
   // Week 6: live catch-up. After a stall hls.js plays up to this rate until latency is back at
   // liveSyncDurationCount segments (week-5 T30: latency stayed ~5.5 s after the 700k stalls). ?catchup=1 disables.
   const catchup = Math.max(1, parseFloat(q.get('catchup') || '1.1'));
+  // Week 6 (T32, 14/12): self-healing viewer. The daemon restarted its pipeline 3 times in 1 h (watchdog, stale playlist).
+  // On every stop hlssink2 writes #EXT-X-ENDLIST for about 1 s (measured on the Pi with /api/restart: ENDLIST at
+  // MEDIA-SEQUENCE 411, new playlist from 0 three seconds later). A player that polls in that window treats the live
+  // stream as finished: <video> goes to 'ended', hls.js stops loading, and the picture stays frozen until F5.
+  // ?rc=<s> reloads the player when no fragment arrives for <s> seconds (default 10) or the video ends; ?rc=0 disables
+  // it (use it for tc measurement runs so that the numbers are not altered by a reload).
+  const rcSec = Math.max(0, parseFloat(q.get('rc') || '10'));
 
   const v = document.getElementById('v');
   const videoWrap = document.getElementById('video-wrap');
@@ -21,6 +28,7 @@
   const log = [];
   let lastFragKbps = 0, stalls = 0, switches = 0;
   let hls = null, t0 = Date.now(), status = 'connecting…';
+  let lastFragAt = Date.now(), reconnects = 0, rcTimer = null;
   let osdEnabled = true;
 
   presetSel.value = abrMode === 'default' ? 'hlsjs_default' : abrPreset;
@@ -37,7 +45,19 @@
     });
   }
 
+  // Tear the player down and start it again after delayMs. One pending reload at a time, so that the fatal-error path,
+  // the 'ended' event and the watchdog below cannot pile up. hls.js errors that are fatal always use it (rc or not).
+  function reconnect(why, delayMs) {
+    if (rcTimer) return;
+    reconnects++;
+    console.warn('player reload #' + reconnects + ': ' + why);
+    setStatus('err', 'RECONNECTING…');
+    if (hls) { hls.destroy(); hls = null; }
+    rcTimer = setTimeout(() => { rcTimer = null; startPlayer(); }, delayMs || 2000);
+  }
+
   function startPlayer() {
+    lastFragAt = Date.now();
     if (hls) { hls.destroy(); hls = null; }
     if (!Hls.isSupported()) {
       v.src = src;
@@ -85,6 +105,7 @@
 
     hls.on(Hls.Events.LEVEL_SWITCHED, () => { switches++; paintLevels(); });
     hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
+      lastFragAt = Date.now();
       const s = d.frag.stats, ms = s.loading.end - s.loading.start;
       if (ms > 0) lastFragKbps = Math.round(s.loaded * 8 / ms);
     });
@@ -92,9 +113,7 @@
       if (d.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) stalls++;
       if (!d.fatal) return;
       if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
-      setStatus('err', 'RECONNECTING…');
-      hls.destroy(); hls = null;
-      setTimeout(startPlayer, 3000);
+      reconnect('fatal ' + d.details, 3000);
     });
   }
 
@@ -131,7 +150,8 @@
 
     document.getElementById('stats').innerHTML =
       `level <b>${row.level}</b> (${row.level_kbps} kb/s) · est <b>${row.est_kbps}</b> kb/s · seg <b>${row.frag_kbps}</b> kb/s<br>` +
-      `buf <b>${row.buffer_s}</b> s · lat <b>${row.latency_s}</b> s · drop ${row.dropped} · stalls ${stalls} · sw ${switches} · ${row.mode}`;
+      `buf <b>${row.buffer_s}</b> s · lat <b>${row.latency_s}</b> s · drop ${row.dropped} · stalls ${stalls} · sw ${switches} · ${row.mode}` +
+      (reconnects ? ` · reloads ${reconnects}` : '');
     document.getElementById('count').textContent = log.length + ' rows';
   }, 1000);
 
@@ -225,7 +245,19 @@
     a.click();
   };
 
-  document.getElementById('clear').onclick = () => { log.length = 0; stalls = 0; switches = 0; };
+  document.getElementById('clear').onclick = () => { log.length = 0; stalls = 0; switches = 0; reconnects = 0; };
+
+  // Self-healing (see rcSec above). A live stream never ends, so 'ended' always means a pipeline restart (#EXT-X-ENDLIST).
+  // The watchdog covers the other case: playlist or segments stop and hls.js neither errors nor recovers.
+  // A video that the viewer paused by hand is left alone.
+  if (rcSec > 0) {
+    v.addEventListener('ended', () => reconnect('video ended (ENDLIST)', 1500));
+    setInterval(() => {
+      if (rcTimer || !hls || v.paused) return;
+      const idle = (Date.now() - lastFragAt) / 1000;
+      if (idle > rcSec) reconnect('no fragment for ' + idle.toFixed(0) + ' s', 1000);
+    }, 1000);
+  }
 
   startPlayer();
   pollDaemonTelemetry();
