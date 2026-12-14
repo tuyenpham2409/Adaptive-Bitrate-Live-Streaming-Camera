@@ -29,7 +29,7 @@ USB mic ──> one AAC encoder ────────────────
 | Segment rate on the wire vs SystemC v4 model | within 2.2 % (360p 622 vs 609 kb/s) | T31 |
 | 5 simultaneous 720p viewers | 12.4 Mbit/s, 0 HTTP errors | T18 |
 | One-hour soak with the hardware JPEG decoder | CPU 93 %, 40.9 °C max; **3 pipeline stalls** of ~13 s | T32 |
-| One-hour soak with software JPEG decode (default since week 7) | **0 stalls, 0 restarts**, CPU 87 %, 38.9 °C max, RSS flat | T40 |
+| Two one-hour soaks with software JPEG decode (default since week 7) | **0 stalls, 0 restarts** in both, CPU 79-87 %, 38.9 °C max, RSS flat | T40 |
 | Crash of the daemon (SIGKILL) | live again in 4 s (systemd `Type=notify`, `WatchdogSec=15`) | T27 |
 | Quality HW encoder 720p / 540p / 360p | 43.0 / 42.1 / 40.1 dB PSNR, bitrate within 0.2 % | T21 |
 
@@ -122,8 +122,8 @@ Recovery layers: GstBus error or EOS and a silent stage (5 s) or a playlist olde
 ## Known issues
 
 - **Hardware JPEG decoder stalls (T32, T40):** with `v4l2jpegdec` the whole pipeline went idle for ~13 s every 10-30 min. The week-7 stage monitor showed the decoder as the first stage to go silent
-  (2 of 2 recorded stalls), and with software `jpegdec` the daemon ran 60 min without a stall (a second hour is logged in `data/week7/pi/b2`). Why the hardware decoder stops is not analysed;
-  `docs/final_report.md` section 7. Software decode keeps the camera's MJPEG on the CPU (87 % of one core in total).
+  (2 of 2 recorded stalls), and with software `jpegdec` the daemon ran two hours (2 x 60 min, no restart) without a stall (`data/week7/pi/b2`). Why the hardware decoder stops is not analysed;
+  `docs/final_report.md` section 7. Software decode keeps the camera's MJPEG on the CPU (79-87 % of one core in total).
 - **MPEG-TS overhead:** `hlssink2` writes TS (+13-15 % at 360p). `hlssink3` (fMP4) is not packaged on Raspberry Pi OS, so 360p is 400k and the margin at 0.7 Mbit/s is about 8 %.
 - Self-signed certificate (browser warning); the default web password must be changed.
 - Audio / video sync was measured on the FFmpeg pipeline (T19: -83.5 ms, inside ITU-R BT.1359) and not repeated on the GStreamer daemon.

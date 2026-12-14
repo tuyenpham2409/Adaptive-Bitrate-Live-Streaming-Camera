@@ -6,7 +6,7 @@ Period: week 1 to week 7 (November to December 2026). Repository: https://github
 
 ## Abstract
 
-We built a camera appliance on a Raspberry Pi 4 that streams live video and sound over Wi-Fi to a web browser and keeps the picture running when the viewer's bandwidth changes. A USB webcam and microphone feed a GStreamer daemon that decodes the camera's MJPEG on the CPU, then scales and encodes the video three times (720p, 540p, 360p) on the Pi's hardware video block, encodes the audio once, and writes HLS segments to RAM. A web player with our own "Hybrid" adaptive-bitrate controller selects the rendition. With the final ladder the player went through a nine-step bandwidth sweep from 5 Mbit/s down to 0.7 Mbit/s and back with **0 stalls and a latency of 3.3-3.4 s**, while the same sweep with a single 720p stream gave **46 stalls and a frozen picture for 43 % of the time**. The daemon needs 87 % of one CPU core (91 % with the hardware JPEG decoder) instead of 225 % for the first FFmpeg version. The system starts at boot, is served over HTTPS with a login, and recovers from a crash in 4 s. The design was modelled with UML, SystemC and Python, and the models predicted the measured segment rates to within 2.2 %. One reliability problem appeared late: in a one-hour soak the camera pipeline stopped three times for about 13 s. A stage monitor added in week 7 showed that the hardware JPEG decoder was the first stage to go silent in both stalls it recorded, and with the decoder moved to the CPU the daemon ran for an hour without a stall. Why the hardware decoder stops has not been analysed.
+We built a camera appliance on a Raspberry Pi 4 that streams live video and sound over Wi-Fi to a web browser and keeps the picture running when the viewer's bandwidth changes. A USB webcam and microphone feed a GStreamer daemon that decodes the camera's MJPEG on the CPU, then scales and encodes the video three times (720p, 540p, 360p) on the Pi's hardware video block, encodes the audio once, and writes HLS segments to RAM. A web player with our own "Hybrid" adaptive-bitrate controller selects the rendition. With the final ladder the player went through a nine-step bandwidth sweep from 5 Mbit/s down to 0.7 Mbit/s and back with **0 stalls and a latency of 3.3-3.4 s**, while the same sweep with a single 720p stream gave **46 stalls and a frozen picture for 43 % of the time**. The daemon needs 79-87 % of one CPU core (91 % with the hardware JPEG decoder) instead of 225 % for the first FFmpeg version. The system starts at boot, is served over HTTPS with a login, and recovers from a crash in 4 s. The design was modelled with UML, SystemC and Python, and the models predicted the measured segment rates to within 2.2 %. One reliability problem appeared late: in a one-hour soak the camera pipeline stopped three times for about 13 s. A stage monitor added in week 7 showed that the hardware JPEG decoder was the first stage to go silent in both stalls it recorded, and with the decoder moved to the CPU the daemon ran for two hours (two runs of 60 minutes, 122 minutes of continuous uptime) without a stall. Why the hardware decoder stops has not been analysed.
 
 ## 1. Goal and requirements
 
@@ -40,7 +40,7 @@ The MJPEG stream of the camera (1280x720 at 30 fps) is decoded on the CPU by `jp
 | 4 | Same, plus our Hybrid ABR controller and a set of measurement tools | Up-switch 6 s, CPU 225 % |
 | 5 | GStreamer daemon: hardware decode, scale and encode (Level 3), one shared AAC, HTTPS, offline UI | CPU 91 %, 40 C |
 | 6 | 360p lowered to 400 kb/s with BANDWIDTH that includes the TS overhead, live catch-up, self-reloading player | 0 stalls in the 700 kbit/s step (13 before) |
-| 7 | Stage flow monitor, 5 s stall detection, stall log; JPEG decode moved to the CPU | Stalls traced to the hardware JPEG decoder; 60 min without a stall, CPU 87 % (Section 7) |
+| 7 | Stage flow monitor, 5 s stall detection, stall log; JPEG decode moved to the CPU | Stalls traced to the hardware JPEG decoder; two hours without a stall, CPU 79-87 % (Section 7) |
 
 ![CPU, temperature and memory: FFmpeg (week 4) against the GStreamer hardware path (week 5), measured on the Pi 4.](../results/week5/fig_w5_ffmpeg_vs_gst.png)
 
@@ -170,7 +170,7 @@ Tests T1-T7 (weeks 1-2: camera, microphone and the first hardware-encoded stream
 | T37 | 6 | Python closed loop with SystemC rates | 0 stalls for the new ladder | yes |
 | T38 | 6 | Regression and CI | 4000/4000, tools 10/10, `bash -n`, `py_compile` | yes |
 | T39 | 7 | Stage flow monitor, stall log tool, decoder option and stall recovery, mock pipeline on the laptop | 14 of 14; a frozen pipeline is detected in about 2 s (timeout set to 2 s), logged and restarted | yes (laptop only) |
-| T40 | 7 | Board: stage monitor with the hardware JPEG decoder (17 min), then with software `jpegdec` (60 min) | hardware: 2 stalls, the decoder first silent both times; software: 0 stalls, 0 restarts, CPU 87 %, 38.9 C, RSS flat | yes |
+| T40 | 7 | Board: stage monitor with the hardware JPEG decoder (17 min), then with software `jpegdec` (two runs of 60 min) | hardware: 2 stalls, the decoder first silent both times; software: 0 stalls and 0 restarts in both runs, CPU 87 % and 79 %, 38.9 C, RSS flat | yes |
 
 ### 4.2 Bitrate against bandwidth (the main result)
 
@@ -210,7 +210,7 @@ The hardware encoder reached the target bitrates within 0.2 % and ran 2.5x faste
 
 Week 3 and 4 ran at Level 1: the CPU decoded the MJPEG, scaled the picture three times and encoded the audio three times, and only the H.264 encoding was in hardware (225 % of one core). Week 5 moved decoding and scaling to the V4L2 block (Level 3) and encoded the audio once. With Amdahl's law, S = 1 / ((1 - p) + p/s + c), the larger accelerated fraction p and the smaller overhead gave a 2.48x lower CPU load (225 % to 90.9 %), 22.6 C lower temperature (62.5 to 39.9 C) and 35.7 % less memory (129 to 79-85 MB). The T32 soak confirmed this over an hour: mean 93 % of a core, 40.9 C at most, never throttled.
 
-In week 7 the JPEG decoding went back to the CPU (decode in software, scaling and encoding in hardware), because the hardware decoder was the stage that stopped (Section 7). This is not a step back in CPU: over a clean hour the daemon needs 87 % of one core (95th percentile 96 %, 38.9 C at most), against 93 % in T32 and 99 % in a 17-minute run with the stage monitor, both with the hardware decoder. We did not isolate why the software path is lighter; the hardware path may cost more in system calls, and the monitor's own probes are an unmeasured part of both numbers.
+In week 7 the JPEG decoding went back to the CPU (decode in software, scaling and encoding in hardware), because the hardware decoder was the stage that stopped (Section 7). This is not a step back in CPU: over two clean hours the daemon needs 87 % and 79 % of one core (95th percentile 96 % and 92 %, 38.9 C at most), against 93 % in T32 and 99 % in a 17-minute run with the stage monitor, both with the hardware decoder. The two software runs differ by 8 points, so one figure is not precise. We did not isolate why the software path is lighter; the hardware path may cost more in system calls, and the monitor's own probes are an unmeasured part of both numbers.
 
 ## 6. Reliability
 
@@ -221,7 +221,7 @@ In week 7 the JPEG decoding went back to the CPU (decode in software, scaling an
 | Daemon crash (SIGKILL) | recovered in 4 s (T27) |
 | Viewer Wi-Fi off for 36 s (T32) | picture frozen 47 s, back 11 s after the access point returned; the Pi pipeline was not affected |
 | One hour of streaming with the hardware JPEG decoder (T32) | 1625 samples with no gap; 3 pipeline stalls (Section 7) |
-| One hour with software JPEG decode (T40) | 1657 samples, no gap, 0 stalls, 0 restarts, RSS 85 to 87 MB (+1.3 MB/h): the first clean run longer than 30 min, so `stability_report.py` gives its verdict: no leak trend, no restart, no throttling |
+| Two hours with software JPEG decode (T40, two runs of 60 min) | 1657 and 1656 samples, no gap, 0 stalls, 0 restarts, RSS 85 to 87 MB and 87 to 88 MB (+1.3 and +1.5 MB/h): the first clean runs longer than 30 min, so `stability_report.py` gives its verdict: no leak trend, no restart, no throttling |
 | Player after a daemon restart | froze until F5 because `hlssink2` writes `#EXT-X-ENDLIST` while stopping; fixed in week 6, player reloads itself, restart at 17:48:13 and playing again at 17:48:17 |
 
 ## 7. The camera pipeline stops by itself: traced to the hardware JPEG decoder
@@ -253,18 +253,19 @@ That rules out overheating, under-voltage, memory pressure or a leak, a full RAM
 |---|---|---|---|---|---|---|
 | 1 | hardware `v4l2jpegdec` | 17 min, stopped on purpose | 2 (20:15:42 after 13.4 min, 20:18:25 after 2.7 min) | `dec` both times | 99 % (118 %) | 39.4 C |
 | 2 | software `jpegdec` | 60.0 min | 0, no restart, no gap | none | 87 % (96 %) | 38.9 C |
+| 3 | software `jpegdec`, same daemon, no restart | 60.0 min (21:22 to 22:22) | 0, no restart, no gap | none | 79 % (92 %) | 38.9 C |
 
-![CPU of the daemon in run 1 (hardware decoder, two stalls) and run 2 (software decoder, one hour without a stall).](../results/week7/fig_w7_decoder_hw_vs_sw.png)
+![CPU of the daemon in run 1 (hardware decoder, two stalls) and run 2 (software decoder, one hour without a stall; run 3 repeated it with the same result).](../results/week7/fig_w7_decoder_hw_vs_sw.png)
 
 In both stalls of run 1 the camera and the microphone kept delivering buffers (silent for 0.0 s) while the decoder had been silent for 5.9 and 6.8 s, followed by the three encoders behind it. The daemon noticed after 5.9-6.8 s, instead of 11-13 s before. The kernel logged nothing about USB, the codec or power. Pictures from the software path were checked: a frame taken from the 720p segment has the same colours as a snapshot taken straight from the camera. The camera control was already set in run 1, so the only difference between the runs is the decoder. Settings, data and notes: `data/week7/pi/b2/`.
 
 ### 7.4 What this shows and what it does not
 
-The decoder is the stage where both recorded stalls began, and with software decoding the daemon ran an hour clean while the hardware decoder had stopped every 3 to 29 minutes. At the rate of run 1 and T32 (about one stall every 15-20 minutes) the chance of an hour without a stall by luck is a few percent, which is evidence but not proof. Not shown: why the hardware decoder stops (nothing in the kernel log; a defect of the Pi's `bcm2835-codec` JPEG decoder with our camera's frames is a suspect, not a finding), and whether a second or third hour stays clean. A further soak with the software decoder was started on 14 December at 21:22; its result is in `data/week7/pi/b2/` and in the checklist.
+The decoder is the stage where both recorded stalls began, and with software decoding the daemon ran an hour clean while the hardware decoder had stopped every 3 to 29 minutes. At the rate of run 1 and T32 (about one stall every 15-20 minutes) the chance of one hour without a stall by luck is a few percent, and two hours in a row (122 minutes of continuous uptime) make it much smaller; this is strong evidence, not a proof. Not shown: why the hardware decoder stops (nothing in the kernel log; a defect of the Pi's `bcm2835-codec` JPEG decoder with our camera's frames is a suspect, not a finding), and that the software path stays clean over many hours or on another camera or scene. Nobody ran the hardware decoder again for comparison after the 17 minutes of run 1.
 
 ## 8. Limitations and future work
 
-- The JPEG decoding is on the CPU. It costs nothing measurable in total CPU (87 %), but the pipeline is no longer "Level 3" as in week 5, and the reason the hardware decoder stops has not been found (candidates: the codec driver, or a frame from the camera that it cannot take).
+- The JPEG decoding is on the CPU. It costs nothing measurable in total CPU (79-87 %), but the pipeline is no longer "Level 3" as in week 5, and the reason the hardware decoder stops has not been found (candidates: the codec driver, or a frame from the camera that it cannot take).
 - MPEG-TS costs 13 to 15 % at 360p and `hlssink3` (fMP4) is not packaged for Raspberry Pi OS, so the margin at 0.7 Mbit/s is about 8 % (it can be raised with `gstreamer1.0-plugins-rs` or a lower 360p rate such as 350k).
 - A fourth 240p rendition (model: 456 kb/s, encoder load 85.5 %) was not built.
 - A/V sync (T19) and the frame statistics (T20) were measured on the FFmpeg pipeline and not repeated on the daemon; the number includes about 50 ms of phone delay.
@@ -286,7 +287,7 @@ Work packages: WP1 capture and hardware encoding (Doanh), WP2 segmenting, server
 
 ## 10. Conclusion
 
-The final system meets the requirements: a Raspberry Pi 4 produces three hardware-encoded renditions with one shared audio encode, serves them over HTTPS, and the web player follows the bandwidth with no stall in a nine-step sweep from 5 to 0.7 Mbit/s at a latency of 3.3-3.4 s, where a single-bitrate stream freezes for 43 % of the time. The SystemC and Python models predicted the segment rates to 2.2 % and the pattern of stalls and switches, and they found the cause of the one stall problem of week 5 before the board did. The camera pipeline stopped by itself every 10-30 minutes in long runs; the stage monitor traced it to the hardware JPEG decoder, and with software decoding the daemon ran an hour without a stall at 87 % CPU. Why the hardware decoder stops is still not analysed.
+The final system meets the requirements: a Raspberry Pi 4 produces three hardware-encoded renditions with one shared audio encode, serves them over HTTPS, and the web player follows the bandwidth with no stall in a nine-step sweep from 5 to 0.7 Mbit/s at a latency of 3.3-3.4 s, where a single-bitrate stream freezes for 43 % of the time. The SystemC and Python models predicted the segment rates to 2.2 % and the pattern of stalls and switches, and they found the cause of the one stall problem of week 5 before the board did. The camera pipeline stopped by itself every 10-30 minutes in long runs; the stage monitor traced it to the hardware JPEG decoder, and with software decoding the daemon ran two hours without a stall at 79-87 % CPU. Why the hardware decoder stops is still not analysed.
 
 ## Appendix A: Reproduce
 

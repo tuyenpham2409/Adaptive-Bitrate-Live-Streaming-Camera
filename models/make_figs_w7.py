@@ -120,6 +120,13 @@ def decoder_comparison():
         rows.append({"run": name, "minutes": round(d["min"].iloc[-1], 1), "samples": len(d), "cpu_mean_pct": round(d[cpu].mean(), 1),
                      "cpu_p95_pct": round(d[cpu].quantile(0.95), 1), "temp_max_c": d["temp_c"].max(),
                      "stalls": 2 if "hwdec" in name else 0, "restarts_max": int(d["restarts"].max())})
+    d3 = os.path.join(B2, "soak_run3_swdec.csv")          # same setting as run 2, repeated: table row only
+    if os.path.exists(d3):
+        d = pd.read_csv(d3)
+        d["t"] = pd.to_datetime(d["time"], format="%H:%M:%S")
+        rows.append({"run": "soak_run3_swdec.csv", "minutes": round((d["t"].iloc[-1] - d["t"].iloc[0]).total_seconds() / 60.0, 1),
+                     "samples": len(d), "cpu_mean_pct": round(d[cpu].mean(), 1), "cpu_p95_pct": round(d[cpu].quantile(0.95), 1),
+                     "temp_max_c": d["temp_c"].max(), "stalls": 0, "restarts_max": int(d["restarts"].max())})
     axes[0].set_xlabel("minutes since the start of the log (this run was stopped at 17 min)")
     axes[1].set_xlabel("minutes since the start of the log")
     fig.tight_layout()

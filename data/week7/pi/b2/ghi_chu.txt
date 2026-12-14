@@ -12,3 +12,10 @@ soak_run1_hwdec.csv + stalls_run1_hwdec.jsonl
 soak_run2_swdec.csv (+ stalls_run2_swdec.jsonl neu co)
   jpeg_decoder = sw (jpegdec phan mem + capssetter bt709 truoc v4l2convert), bat dau 20:21:12, doi 60 phut hoac den lan dung dau tien.
   Hinh sau khi doi: khung lay tu segment 720p cung mau voi anh chup tu camera (da xem bang mat).
+
+soak_run3_swdec.csv
+  Lap lai run 2 (cung cau hinh jpeg_decoder = sw), khong restart daemon: bat dau 21:22:04, xong 22:22:02 (60,0 phut, 1656 mau, khong khoang trong).
+  0 lan dung, 0 restart, CPU trung binh 79 % (p95 92 %), nhiet do toi da 38,9 C, throttled 0x0, RSS 87 -> 88 MB (+1,5 MB/gio).
+  Daemon chay lien tuc tu 20:20 den 22:22 = 7326 s (122 phut) luc xong, stalls 0. Luu y: CPU run 2 la 87 %, run 3 la 79 %: dao dong
+  giua cac lan do, khong coi 87 % la so chinh xac.
+  Sau khi xong, 22:22 daemon duoc restart de dua ban code cuoi (mac dinh jpeg_decoder = sw, sua kernel_tail) len Pi.

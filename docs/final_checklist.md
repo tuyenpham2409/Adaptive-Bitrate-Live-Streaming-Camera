@@ -18,7 +18,7 @@ hoặc cần cả ba người (mục B3–B7, C–E). Mỗi dòng ghi rõ ai là
 
 ## B. Việc trên Pi
 
-Ghi kết quả vào `data/week7/pi/<bước>/ghi_chu.txt` (giờ, ai đo, mạng, lệnh). Ngày 14/12 đã làm B0, B1, B2; còn B3–B7.
+Ghi kết quả vào `data/week7/pi/<bước>/ghi_chu.txt` (giờ, ai đo, mạng, lệnh). Ngày 14/12 đã làm B0, B1, B2 (Pi đang chạy bản code cuối, `jpeg_decoder: sw`); còn B3–B7.
 
 **B0. SSH bằng khoá: xong** (`ssh-copy-id g1pi@192.168.83.104`; IP đổi theo mạng, hostname `abr-cam`). `sudo` trên Pi đang **không đòi mật khẩu**: gỡ khi xong việc (runbook tuần 6 chỉ cho cấp tạm).
 
@@ -36,9 +36,9 @@ curl -s 127.0.0.1:8080/api/health | python3 -m json.tool | grep -E 'jpeg_decoder
 |---|---|---|---|
 | 1 | phần cứng `v4l2jpegdec` | 17 phút, dừng chủ động | 2 lần đứng (20:15:42, 20:18:25), cả hai lần `dec` im lặng trước, camera và mic vẫn có buffer |
 | 2 | phần mềm `jpegdec` | 60,0 phút | 0 đứng, 0 restart, CPU 87 %, 38,9 °C, RSS phẳng (+1,3 MB/giờ) |
-| 3 | phần mềm `jpegdec` | bắt đầu 21:22, xong ~22:22 | **chờ kết quả**: `ssh g1pi@... 'ls /dev/shm/abrcam_stalls.jsonl'` (không có file = 0 đứng), rồi `scp` `soak_run3_swdec.csv` về `data/week7/pi/b2/` và chạy `python3 tools/stability_report.py` |
+| 3 | phần mềm `jpegdec`, không restart | 60,0 phút (21:22–22:22) | 0 đứng, 0 restart, CPU 79 %, 38,9 °C, RSS phẳng (+1,5 MB/giờ). Daemon chạy liền 122 phút không đứng |
 
-Mặc định trong repo đã là `"jpeg_decoder": "sw"`. Còn mở: vì sao khối giải mã phần cứng dừng (log kernel không có gì); nếu muốn tìm tiếp, chạy `GST_DEBUG=v4l2*:5` ở lần đứng sau với `jpeg_decoder: hw`. Khi lần 3 sạch, báo cáo mục 7.4 và slide soak có thể bỏ chữ "chưa chắc"; nếu lần 3 đứng, mục 7 phải viết lại.
+Mặc định trong repo đã là `"jpeg_decoder": "sw"`. Còn mở: vì sao khối giải mã phần cứng dừng (log kernel không có gì); nếu muốn tìm tiếp, chạy `GST_DEBUG=v4l2*:5` ở lần đứng sau với `jpeg_decoder: hw`. Lần 3 sạch nên mục 7.4 và slide soak ghi "hai giờ sạch". Chưa có: so lại với giải mã phần cứng sau lần 1, và chạy nhiều giờ hơn hoặc với cảnh/camera khác.
 
 **B3. T20 trong ánh sáng yếu** (việc dở từ tuần 4, dừng stream ~2 phút): che nửa ống kính, `scripts/capture_check.sh` với `exposure_dynamic_framerate` bật rồi tắt, ghi fps. Kết quả cho biết điều khiển này có làm giảm fps trong cảnh tối không.
 
