@@ -1,0 +1,19 @@
+run,t_s,rate,stalls,min_buffer_s,latency_med_s,latency_max_s,pct_360p,pct_540p,pct_720p
+W4 FFmpeg fMP4,0,none,0,2.27,3.11,3.12,0,0,100
+W4 FFmpeg fMP4,60,5mbit,0,0.98,3.1,6.0,0,0,100
+W4 FFmpeg fMP4,120,2500kbit,0,2.14,3.84,6.0,0,90,10
+W4 FFmpeg fMP4,180,1200kbit,0,2.0,4.5,6.0,87,13,0
+W4 FFmpeg fMP4,240,700kbit,0,5.0,6.0,6.0,100,0,0
+W4 FFmpeg fMP4,300,1200kbit,0,1.9,4.04,6.0,100,0,0
+W4 FFmpeg fMP4,360,2500kbit,0,1.9,2.69,3.09,10,90,0
+W4 FFmpeg fMP4,420,5mbit,0,1.9,2.69,2.69,0,100,0
+W4 FFmpeg fMP4,480,none,0,1.9,3.11,3.12,0,8,92
+W5 GStreamer TS,0,none,0,2.37,3.66,3.92,0,0,100
+W5 GStreamer TS,60,5mbit,0,1.88,3.72,3.92,0,0,100
+W5 GStreamer TS,120,2500kbit,0,1.44,3.58,3.91,0,92,8
+W5 GStreamer TS,180,1200kbit,0,1.7,3.6,3.91,92,8,0
+W5 GStreamer TS,240,700kbit,13,0.0,4.31,6.18,100,0,0
+W5 GStreamer TS,300,1200kbit,0,0.0,5.47,6.05,100,0,0
+W5 GStreamer TS,360,2500kbit,0,4.05,5.51,5.74,15,85,0
+W5 GStreamer TS,420,5mbit,0,3.89,5.49,5.72,0,13,87
+W5 GStreamer TS,480,none,0,3.89,5.46,5.73,0,0,100

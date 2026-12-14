@@ -1,0 +1,18 @@
+@startuml
+title Week 6: recovery behaviour of abrcam_daemon (as implemented in week 5)
+skinparam defaultFontSize 11
+skinparam shadowing false
+[*] --> Discovering : systemd start
+Discovering : find /dev/video* (MJPEG) and ALSA mic
+Discovering --> Building : devices found\n(no mic -> video-only)
+Building : build launch string\n(HW elements if present, else SW fallback)
+Building --> Playing : set_state(PLAYING)\nsd_notify READY=1
+Playing : WATCHDOG=1 every 4 s\nplaylist age checked
+Playing --> Restarting : GstBus ERROR / EOS
+Playing --> Restarting : playlist older than 10 s
+Restarting : set_state(NULL), clear rendition dirs,\nrestarts += 1
+Restarting --> Building
+Playing --> Killed : process hangs (no WATCHDOG=1 for 15 s)\nor crash / SIGKILL
+Killed --> [*] : systemd Restart=always\n(RestartSec 2 s; T27: 4 s to live)
+Playing --> [*] : systemctl stop\n(TimeoutStopSec 10 s)
+@enduml

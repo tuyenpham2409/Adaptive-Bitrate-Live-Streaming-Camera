@@ -1,0 +1,24 @@
+{
+  "video_device": "auto",
+  "audio_device": "auto",
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "segment_duration_s": 1,
+  "playlist_length": 6,
+  "hls_dir": "/dev/shm/hls",
+  "api_host": "127.0.0.1",
+  "api_port": 8080,
+  "osd_enabled": false,
+  "osd_prefix": "ABR-CAM ",
+  "audio_bitrate_kbps": 128,
+  "prefer_hw": true,
+  "jpeg_decoder": "sw",
+  "zero_copy_dmabuf": true,
+  "stall_timeout_s": 5,
+  "stall_log": "/dev/shm/abrcam_stalls.jsonl",
+  "camera_controls": {"exposure_dynamic_framerate": 0},
+  "renditions": [
+    {"name": "720p", "width": 1280, "height": 720, "bitrate_kbps": 2500, "bandwidth_kbps": 3043}
+  ]
+}

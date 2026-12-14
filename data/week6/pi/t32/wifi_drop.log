@@ -1,0 +1,9 @@
+hẹn tắt Wi-Fi lúc 17:06:06 (T0+30 phút)
+pause_bat_dau_epoch=1797242770.667225936 clock=17:06:10
+17:06:10 tắt AP 30 s
+17:06:46 AP đã bật lại
+pause_ket_thuc_epoch=1797242806.837207355 clock=17:06:46
+--- Pi đã nối lại chưa?
+2c:cf:67:61:85:f6
+2 packets transmitted, 2 received, 0% packet loss, time 1001ms
+rtt min/avg/max/mdev = 6.992/12.103/17.215/5.111 ms

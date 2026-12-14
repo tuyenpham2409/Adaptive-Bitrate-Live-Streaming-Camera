@@ -1,0 +1,17 @@
+[Unit]
+Description=ABR-Cam Pro GStreamer Daemon & Control API
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=__ABRCAM_USER__
+SupplementaryGroups=video audio render
+ExecStart=/usr/bin/python3 __ABRCAM_DIR__/daemon/abrcam_daemon.py --config /etc/abrcam/config.json
+Restart=always
+RestartSec=2
+WatchdogSec=15
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

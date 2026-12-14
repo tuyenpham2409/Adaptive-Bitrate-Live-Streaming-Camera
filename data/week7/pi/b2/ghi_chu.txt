@@ -1,0 +1,21 @@
+Tuan 7, buoc B2: tim nguyen nhan pipeline tu dung (T32). Du lieu do ngay 14/12/2026, Pi 4 "abr-cam" (192.168.83.104), Wi-Fi, khong dung tc.
+Ban daemon: week 7 (FlowMonitor, stall_timeout_s = 5, camera_controls exposure_dynamic_framerate = 0 da ap dung: "ok").
+
+soak_run1_hwdec.csv + stalls_run1_hwdec.jsonl
+  jpeg_decoder = hw (v4l2jpegdec), bat dau 20:02:48, dung som luc 20:19:37 theo yeu cau (chuyen sang thu jpegdec phan mem).
+  2 lan dung: 20:15:42 (sau 806 s chay) va 20:18:25 (sau 162 s chay). Ca hai lan khau im lang truoc la "dec"
+  (v4l2jpegdec): cam va mic van co buffer (age 0.0 s), dec roi enc0-2 im 5.9-6.8 s. throttled 0x0.
+  Truong "kernel" trong 2 ban ghi nay SAI (ban daemon luc do coi "khong co dong kernel nao trong 2 phut" la loi roi doc dmesg
+  tu luc khoi dong). Da sua trong daemon (kernel_tail); journal cua Pi truoc do cung khong co dong USB/nguon nao luc 18:33 va 19:54.
+  Truoc do trong journal con 2 lan dung nua (18:33:11, 19:54:15) cua daemon cu, khong co log theo khau.
+
+soak_run2_swdec.csv (+ stalls_run2_swdec.jsonl neu co)
+  jpeg_decoder = sw (jpegdec phan mem + capssetter bt709 truoc v4l2convert), bat dau 20:21:12, doi 60 phut hoac den lan dung dau tien.
+  Hinh sau khi doi: khung lay tu segment 720p cung mau voi anh chup tu camera (da xem bang mat).
+
+soak_run3_swdec.csv
+  Lap lai run 2 (cung cau hinh jpeg_decoder = sw), khong restart daemon: bat dau 21:22:04, xong 22:22:02 (60,0 phut, 1656 mau, khong khoang trong).
+  0 lan dung, 0 restart, CPU trung binh 79 % (p95 92 %), nhiet do toi da 38,9 C, throttled 0x0, RSS 87 -> 88 MB (+1,5 MB/gio).
+  Daemon chay lien tuc tu 20:20 den 22:22 = 7326 s (122 phut) luc xong, stalls 0. Luu y: CPU run 2 la 87 %, run 3 la 79 %: dao dong
+  giua cac lan do, khong coi 87 % la so chinh xac.
+  Sau khi xong, 22:22 daemon duoc restart de dua ban code cuoi (mac dinh jpeg_decoder = sw, sua kernel_tail) len Pi.
