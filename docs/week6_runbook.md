@@ -255,3 +255,8 @@ và thời gian phục hồi Wi-Fi → điền vào Report week 6 (các ô **[CO
   17:48:17).
 - **Khi đo tc (T33/T34) thêm `&rc=0` vào URL** (`?abr=custom&sync=3&rc=0`) để một lần tải lại player không làm sai số đo.
   Mặc định `rc=10` (giây); `rc=0` tắt hẳn.
+- **T35 trên Pi (14/12 tối, mạng HP 803)**: `git clone --depth 1 --branch week6` (af73648) vào `~/abrcam_clean`, `sudo scripts/install.sh`
+  exit 0 sau 49 s; restart daemon xong thì playlist tươi sau 4 s, đủ 3/3 rendition, unit systemd trỏ vào bản clone mới,
+  daemon và nginx `active`, 0 restart, web trả 401. Pi đã có sẵn gói apt, chứng chỉ TLS và `/etc/abrcam/config.json` nên
+  chưa phải cài trên hệ điều hành trắng; chưa mở trình duyệt xem hình sau cài. `install.sh` đặt lại đăng nhập web về
+  `admin` / mật khẩu mặc định của repo.
