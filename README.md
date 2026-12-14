@@ -1,60 +1,147 @@
 # Adaptive-Bitrate Live Streaming Camera
 
-Raspberry Pi 4 camera node that streams live video and sound as HLS with three renditions; a web player picks the rendition that fits the viewer's network.
-Course project *Multimedia Embedded Systems* (HUST), project #1. Team: Lê Hà Hải Vân (20233886), Phạm Minh Tuyên (20233885), Đỗ Đại Doanh (20233837).
+Raspberry Pi 4 camera appliance: a USB webcam and microphone are encoded **three times at once on the Pi's hardware
+H.264 block** (720p / 540p / 360p + one shared AAC), published as live HLS, and a web player with the team's
+**Hybrid ABR controller** picks the rendition that fits the viewer's network.
+Course project *Embedded Multimedia Systems* (HUST), project #1.
+Team: Lê Hà Hải Vân (20233886), Phạm Minh Tuyên (20233885), Đỗ Đại Doanh (20233837).
 
 ```
-USB webcam (MJPEG 720p30 + mic)
-   -> FFmpeg: 3 x h264_v4l2m2m (720p 2500k / 540p 1200k / 360p 500k) + AAC 128k
-   -> fMP4 HLS, 1 s segments, GOP 30, in RAM (/dev/shm/hls)
-   -> Nginx -> browser: hls.js with the team's Hybrid ABR controller (web/hybrid_abr.js)
+USB webcam (MJPEG 720p30) ──> jpegdec (CPU) ─> 3 x v4l2convert ─> 3 x v4l2h264enc   (scale + encode on the Pi 4 V4L2 M2M hardware)
+USB mic ──> one AAC encoder ────────────────────────────┐                          │
+                                                        v                          v
+                                   GStreamer daemon (daemon/abrcam_daemon.py) ─> 3 x hlssink2, 1 s MPEG-TS segments
+                                   REST API on 127.0.0.1:8080, sd_notify watchdog   in RAM (/dev/shm/hls)
+                                                                                    │
+                               Nginx: HTTPS / HTTP2, Basic Auth, /api/ proxy <──────┘
+                                                        │
+                               browser: hls.js + web/hybrid_abr.js (Hybrid ABR), live catch-up, self-healing
 ```
 
-Everything starts at boot (`systemd/abr-hls.service`): video appears about 53 s after power-up. `systemd/abr-health.timer` restarts the service if the playlists stop updating.
+## Results (all measured on the Pi 4, raw data in `data/`, figures in `results/`)
 
-## Work packages
-
-| Package | Owner | Code in this repo |
+| What | Result | Test |
 |---|---|---|
-| WP1 A/V capture, HW H.264 + AAC encoding | Đỗ Đại Doanh | `scripts/run_abr.sh`, `scripts/capture_check.sh`, `tools/av_sync.py`, `tools/frame_stats.py`, `tools/quality_eval.py`, `tools/make_sync_clip.sh` |
-| WP2 multi-rendition HLS segmenting, server, reliability | Phạm Minh Tuyên | `systemd/`, `scripts/monitor.sh`, `scripts/healthcheck.sh`, `tools/stability_report.py`, `tools/viewer_load.py`, `models/multi_viewer_sim.py` |
-| WP3 bandwidth-adaptive switching in the web player | Lê Hà Hải Vân | `web/`, `scripts/tc_steps.sh`, `models/abr_sim.py`, `models/abr_custom.py`, `tests/`, `e2e/` |
+| CPU for 3 renditions, FFmpeg (week 4) -> GStreamer hardware path (week 5) | 225 % -> 91 % of one core, 62.5 -> 39.9 °C | T17, T24 |
+| tc sweep 5 Mbit/s ... 0.7 Mbit/s ... 5 Mbit/s, Hybrid ABR, 400k 360p ladder | **0 stalls**, min buffer 1.18 s, latency 3.3-3.4 s, down-switch 4 s, up-switch 6 s | T33 |
+| Same sweep, one 720p stream, no ABR | 46 stalls, picture frozen 231 of 540 s (43 %), latency up to 9.1 s | T34 |
+| hls.js default ABR instead of Hybrid (week 3) | up-switch 64 s instead of 6 s | T10, T15 |
+| Segment rate on the wire vs SystemC v4 model | within 2.2 % (360p 622 vs 609 kb/s) | T31 |
+| 5 simultaneous 720p viewers | 12.4 Mbit/s, 0 HTTP errors | T18 |
+| One-hour soak with the hardware JPEG decoder | CPU 93 %, 40.9 °C max; **3 pipeline stalls** of ~13 s | T32 |
+| One-hour soak with software JPEG decode (default since week 7) | **0 stalls, 0 restarts**, CPU 87 %, 38.9 °C max, RSS flat | T40 |
+| Crash of the daemon (SIGKILL) | live again in 4 s (systemd `Type=notify`, `WatchdogSec=15`) | T27 |
+| Quality HW encoder 720p / 540p / 360p | 43.0 / 42.1 / 40.1 dB PSNR, bitrate within 0.2 % | T21 |
 
-Who did which part of each week is written in `docs/reports/`. Modelling tools: UML (PlantUML, `models/uml/`), SystemC 2.3.4 (`models/abr_pipeline_v3.cpp`), Python (`models/*.py`).
+Tests T8-T39 with their conditions: `docs/reports/` (weekly reports) and `docs/final_report.md`.
 
-## Run it on the Pi
+## Install on a Raspberry Pi 4 (Raspberry Pi OS Bookworm / Trixie)
+
+Hardware: Pi 4 (4 GB), 5 V / 3 A supply, a UVC webcam that outputs MJPEG 1280x720 @ 30 (ours: Sonix "CyberTrack H3"),
+a USB microphone or the webcam's own. Device names are discovered automatically.
 
     git clone https://github.com/tuyenpham2409/Adaptive-Bitrate-Live-Streaming-Camera.git
     cd Adaptive-Bitrate-Live-Streaming-Camera
-    sudo apt install ffmpeg nginx v4l-utils alsa-utils
-    ./scripts/run_abr.sh                       # test in a terminal first; SEG=1 GOP=30 for the 1 s setting
-    sudo cp web/index.html web/hybrid_abr.js /var/www/html/
-    sudo cp systemd/abr-hls.service systemd/abr-health.* /etc/systemd/system/
-    sudo systemctl daemon-reload && sudo systemctl enable --now abr-hls abr-health.timer
+    sudo ./scripts/install.sh admin 'choose-a-password'      # apt packages, TLS cert, Nginx, systemd unit, web UI
 
-Open `http://<pi-ip>/` (hls.js default ABR) or `http://<pi-ip>/?abr=custom` (Hybrid). Options: `?sync=3` live-sync segments, `?src=` playlist URL. The page shows level, bandwidth estimate, buffer, latency, stalls and can download its log as CSV.
-Device names and the user in the unit file (`g1pi`, Sonix webcam, ALSA card) are those of our board: check `v4l2-ctl --list-devices` and `arecord -l`.
+`install.sh` installs the GStreamer / V4L2 / Nginx packages, copies `daemon/config.json` to `/etc/abrcam/config.json`
+(an existing file is kept), copies `web/` to `/var/www/abrcam`, creates a self-signed certificate and the Basic-Auth
+user, and enables `abrcam-daemon.service` for the user who ran `sudo` (it points at the checkout, so keep the folder).
+Without arguments the web login is `admin` / `abrcam2026`: **always pass your own password**.
+Then open `https://abr-cam.local/` (or the Pi's IP) and accept the certificate warning. The stream starts at boot, with no login on the Pi.
+
+### Player URL options
+
+| Option | Meaning |
+|---|---|
+| `?abr=default` | hls.js built-in ABR instead of the Hybrid controller (default `custom`) |
+| `&preset=low_latency\|balanced\|quality` | Hybrid presets (default `balanced`, `buf_up` = 1.1 s) |
+| `&sync=3` | live sync of 3 segments (about 3.2 s latency); 2 stalls in our tests |
+| `&catchup=1` | disable live catch-up (default plays up to 1.1x after a stall) |
+| `&rc=0` | disable the self-reload (default: reload after 10 s without a fragment or when the video ends). Use `rc=0` for measurements |
+| `&src=URL` | other master playlist; `&cap=1` limits the rendition to the player size |
+
+The page shows level, bandwidth estimate, buffer, latency, stalls, switches and Pi telemetry (CPU, temperature), and
+can download its log as CSV (the input of `tools/abr_run_summary.py`).
+
+### Configuration `/etc/abrcam/config.json`
+
+Edit, then `sudo systemctl restart abrcam-daemon`. `daemon/config.json` is the reference (3 renditions, 1 s segments,
+GOP 30); `daemon/config_single720.json` is the single-bitrate baseline used in T34.
+
+| Key | Meaning |
+|---|---|
+| `renditions[]` | `name`, size, `bitrate_kbps` (video) and `bandwidth_kbps` (BANDWIDTH in `master.m3u8`, includes the 5-15 % MPEG-TS overhead; without it `(video + audio) x 1.1`) |
+| `segment_duration_s`, `playlist_length`, `fps` | 1 s, 6, 30. GOP = `segment_duration_s x fps` |
+| `jpeg_decoder` | `sw` (default): CPU `jpegdec`; `hw`: V4L2 `v4l2jpegdec`, which stalled the pipeline every 10-30 min on our board (T40) |
+| `stall_timeout_s` | restart when a pipeline stage delivers no buffer for this long (default 5, week 7) |
+| `camera_controls` | V4L2 controls applied at every start, e.g. `{"exposure_dynamic_framerate": 0}` |
+| `video_device`, `audio_device` | `auto` or an explicit device (`/dev/video0`, `plughw:CARD=...`) |
+
+### REST API (through Nginx at `/api/`, same login)
+
+`GET /api/health`, `GET /api/telemetry` (CPU, temperature, throttling, RSS, RAM disk, viewers, restarts, stalls, per-stage flow),
+`GET/POST /api/camera/controls` (allow-listed V4L2 controls), `POST /api/osd`, `GET /api/snapshot` (JPEG taken before the decoder, no CPU), `POST /api/restart`.
+
+## Develop on a laptop (no Pi)
+
+    sudo apt install python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav nodejs
+    python3 daemon/abrcam_daemon.py --mock --hls-dir /tmp/abrcam_hls --serve-web web --port 8080   # then http://127.0.0.1:8080/
+
+`--mock` uses test video and audio and a software encoder; the HLS output and API are the same.
 
 ## Tests
 
 | Test | Command | Needs |
 |---|---|---|
-| Bandwidth steps (none, 5M, 2.5M, 1.2M, 0.7M and back) | `sudo scripts/tc_steps.sh wlan0 60` | Pi |
-| Resource log | `scripts/monitor.sh log.csv [seconds]` then `python3 tools/stability_report.py log.csv` | Pi, numpy + pandas on the laptop |
-| A/V sync | `tools/make_sync_clip.sh`, record the stream, `python3 tools/av_sync.py rec.mkv` | stream + phone |
-| Missing / duplicated frames | `scripts/capture_check.sh` | Pi (stops the service for ~2 min) |
-| PSNR / SSIM / VMAF per rendition | `python3 tools/quality_eval.py ref.mkv --encoders h264_v4l2m2m,libx264` | Pi for the HW encoder |
-| N viewers | `python3 tools/viewer_load.py http://<pi>/hls/master.m3u8 -n 5 -t 120` | laptop on the same network |
-| ABR port JS = Python | `node tests/test_abr_port.js` | node |
+| Hybrid ABR: JavaScript = Python (4000 vectors) | `node tests/test_abr_port.js` | node |
+| Daemon unit + mock end-to-end, web UI offline | `python3 tests/test_week5.py` | python3-gi, GStreamer |
+| Stage flow monitor and stall recovery | `python3 tests/test_week7.py` | python3-gi, GStreamer |
+| Measurement tools self-test | `python3 tests/test_tools.py` | ffmpeg, numpy, pandas |
+| Shell scripts parse | `bash -n scripts/*.sh` | bash |
 | Page in headless Chrome | see `e2e/README.md` | Chrome, playwright |
+| Bandwidth steps (none, 5M, 2.5M, 1.2M, 0.7M and back) | `sudo scripts/tc_steps.sh wlan0 60`, then `python3 tools/abr_run_summary.py` | Pi + viewer |
+| Segment rate per rendition | `scripts/seg_rates.sh 60 > seg_rates.csv` | Pi |
+| One-hour soak | `scripts/soak_log.sh out.csv 3600`, then `python3 tools/stability_report.py out.csv` | Pi |
+| Stall causes | `python3 tools/stall_summary.py /dev/shm/abrcam_stalls.jsonl` | Pi |
+| Viewers, A/V sync, frames, quality | `tools/viewer_load.py`, `av_sync.py`, `frame_stats.py`, `quality_eval.py` | see `docs/week4_runbook.md` |
 
-Step-by-step plan for the Pi: `docs/week4_runbook.md`. Demo script: `docs/DEMO.md`.
+Step-by-step board plans: `docs/week4_runbook.md`, `docs/week6_runbook.md`, final checks `docs/final_checklist.md`. Demo script: `docs/DEMO.md`.
+
+## Operate
+
+    systemctl status abrcam-daemon nginx          # both active
+    journalctl -u abrcam-daemon -f                # 'STALL DIAG' lines name the stage that stopped
+    cat /dev/shm/hls/master.m3u8                  # 3 renditions
+    vcgencmd get_throttled                        # 0x0 = power and temperature fine
+    sudo tc qdisc del dev wlan0 root              # remove a left-over bandwidth limit
+
+Recovery layers: GstBus error or EOS and a silent stage (5 s) or a playlist older than 10 s restart the pipeline inside the process
+(about 6-15 s); a crash or a hang of the process itself is restarted by systemd (4 s); the player reloads itself after a restart.
+
+## Known issues
+
+- **Hardware JPEG decoder stalls (T32, T40):** with `v4l2jpegdec` the whole pipeline went idle for ~13 s every 10-30 min. The week-7 stage monitor showed the decoder as the first stage to go silent
+  (2 of 2 recorded stalls), and with software `jpegdec` the daemon ran 60 min without a stall (a second hour is logged in `data/week7/pi/b2`). Why the hardware decoder stops is not analysed;
+  `docs/final_report.md` section 7. Software decode keeps the camera's MJPEG on the CPU (87 % of one core in total).
+- **MPEG-TS overhead:** `hlssink2` writes TS (+13-15 % at 360p). `hlssink3` (fMP4) is not packaged on Raspberry Pi OS, so 360p is 400k and the margin at 0.7 Mbit/s is about 8 %.
+- Self-signed certificate (browser warning); the default web password must be changed.
+- Audio / video sync was measured on the FFmpeg pipeline (T19: -83.5 ms, inside ITU-R BT.1359) and not repeated on the GStreamer daemon.
+- The legacy FFmpeg pipeline (`scripts/run_abr.sh`, `systemd/abr-hls.service`) is kept for the week 3-4 comparison; `install.sh` disables it.
 
 ## Repository layout
 
-    scripts/   run_abr.sh, tc_steps.sh, monitor.sh, healthcheck.sh, capture_check.sh
-    systemd/   abr-hls.service, abr-health.service/.timer
-    web/       index.html (player + logger), hybrid_abr.js (ABR controller)
-    tools/     measurement and analysis tools (A/V sync, frames, quality, stability, viewers)
-    models/    Python models, SystemC model, UML
-    tests/ e2e/ data/ results/ docs/reports/
+    daemon/    abrcam_daemon.py (GStreamer pipeline, REST API, watchdog, flow monitor), config.json, config_single720.json
+    web/       index.html, app.js, styles.css, hybrid_abr.js (ABR controller), vendor/hls.min.js (offline)
+    nginx/ systemd/ scripts/   deployment (install.sh, setup_tls_auth.sh), measurement scripts (tc_steps, seg_rates, soak_log, monitor ...)
+    tools/     analysis: abr_run_summary, stability_report, stall_summary, av_sync, frame_stats, quality_eval, viewer_load
+    models/    UML (PlantUML), SystemC v3/v4, Python ABR models and figure scripts; see models/README.md
+    tests/ e2e/ data/ results/ docs/
+
+| Package | Owner | Main files |
+|---|---|---|
+| WP1 A/V capture, hardware H.264 + AAC | Đỗ Đại Doanh | `daemon/` (pipeline), `scripts/capture_check.sh`, `tools/av_sync.py`, `frame_stats.py`, `quality_eval.py` |
+| WP2 HLS segmenting, server, reliability | Phạm Minh Tuyên | `nginx/`, `systemd/`, `scripts/install.sh`, `monitor.sh`, `soak_log.sh`, `tools/stability_report.py`, `viewer_load.py` |
+| WP3 adaptive switching in the web player | Lê Hà Hải Vân | `web/`, `models/`, `scripts/tc_steps.sh`, `tests/`, `e2e/` |
+
+Who did what in each week: `docs/reports/`.

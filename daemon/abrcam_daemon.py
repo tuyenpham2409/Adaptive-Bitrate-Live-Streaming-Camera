@@ -2,7 +2,7 @@
 """ABR-Cam Pro GStreamer Daemon & Control API (Week 5).
 
 Replaces the Week 3/4 FFmpeg CLI script with a commercial-grade embedded daemon:
-  - Hardware-offloaded GStreamer pipeline on Raspberry Pi 4 (v4l2jpegdec -> v4l2convert ->
+  - Hardware-offloaded GStreamer pipeline on Raspberry Pi 4 (jpegdec on the CPU, or v4l2jpegdec with "jpeg_decoder": "hw" -> v4l2convert ->
     3x v4l2h264enc over DMA-BUF) with automatic software fallback for laptop testing.
   - Single AAC audio encode shared across all 3 HLS renditions (eliminates 3x redundant CPU).
   - Auto-discovery of USB V4L2 webcams and ALSA microphones, with video-only fallback.
@@ -100,10 +100,15 @@ def discover_audio_device() -> str | None:
     return None
 
 
-def pick_elements(prefer_hw: bool) -> dict:
-    """Select the best available GStreamer elements on the current host."""
+def pick_elements(prefer_hw: bool, hw_jpeg: bool = True) -> dict:
+    """Select the best available GStreamer elements on the current host.
+
+    hw_jpeg=False keeps the hardware scaler and encoders but decodes the camera's MJPEG with the software jpegdec
+    (config "jpeg_decoder": "sw", the reference setting since week 7). Board runs of 14/12/2026: with the hardware
+    JPEG decoder the pipeline stalled in 2 of 2 recorded stalls at the decoder (first stage to go silent); with
+    jpegdec it ran 60 min without a stall (data/week7/pi/b2)."""
     hw_enc = prefer_hw and has_gst_element("v4l2h264enc")
-    hw_dec = prefer_hw and has_gst_element("v4l2jpegdec")
+    hw_dec = prefer_hw and hw_jpeg and has_gst_element("v4l2jpegdec")
     hw_conv = prefer_hw and has_gst_element("v4l2convert")
 
     if hw_enc:
@@ -330,6 +335,98 @@ class TelemetrySampler:
 
 
 # ---------------------------------------------------------------------------
+# Flow monitor (week 7): which stage of the pipeline stopped delivering buffers?
+# ---------------------------------------------------------------------------
+class FlowMonitor:
+    """Pad probes on the source pad of the main stages (camera, JPEG decoder, each encoder, microphone).
+
+    Board test T32 (week 6) showed three times that the whole pipeline went idle at once (CPU 90 % -> 6 %,
+    no new segment for ~13 s) and that only the playlist age told us. This records the time of the last
+    buffer at every stage, so the watchdog can (a) notice a stall after `stall_timeout_s` instead of
+    after 10-13 s and (b) log which stage stopped first, the one with the oldest last buffer."""
+
+    POINTS = ("cam", "dec", "enc0", "enc1", "enc2", "mic")
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._t0 = clock()
+        self.last: dict[str, float] = {}
+        self.count: dict[str, int] = {}
+        self.points: list[str] = []
+
+    def attach(self, pipeline) -> list[str]:
+        for name in self.POINTS:
+            el = pipeline.get_by_name(name)
+            pad = el.get_static_pad("src") if el is not None else None
+            if pad is None:
+                continue
+            self.count[name] = 0
+            pad.add_probe(Gst.PadProbeType.BUFFER, self._probe, name)
+            self.points.append(name)
+        return self.points
+
+    def _probe(self, _pad, _info, name):
+        self.last[name] = self._clock()
+        self.count[name] += 1
+        return Gst.PadProbeReturn.OK
+
+    def ages(self) -> dict[str, float]:
+        now = self._clock()
+        return {n: round(now - self.last.get(n, self._t0), 1) for n in self.points}
+
+    def stalled(self, timeout_s: float) -> list[tuple[str, float]]:
+        """Stages without a buffer for longer than timeout_s, oldest first."""
+        out = [(n, a) for n, a in self.ages().items() if a > timeout_s]
+        return sorted(out, key=lambda x: -x[1])
+
+    def snapshot(self) -> dict:
+        ages = self.ages()
+        return {n: {"age_s": ages[n], "buffers": self.count.get(n, 0)} for n in self.points}
+
+
+KERNEL_PAT = re.compile(r"usb|uvc|v4l2|video|bcm2835|codec|xhci|snd|alsa|under-?voltage|reset|dwc|mmc", re.I)
+
+
+def _dmesg_recent(lines: list[str], window_s: int, now: float | None = None) -> list[str]:
+    """Keep dmesg --ctime lines ("[Mon Dec 14 18:22:23 2026] text") from the last window_s seconds."""
+    now = now if now is not None else time.time()
+    keep = []
+    for ln in lines:
+        m = re.match(r"^\[(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\]", ln)
+        if not m:
+            continue
+        try:
+            t = time.mktime(time.strptime(re.sub(r"\s+", " ", m.group(1)), "%a %b %d %H:%M:%S %Y"))
+        except ValueError:
+            continue
+        if now - t <= window_s:
+            keep.append(ln)
+    return keep
+
+
+def kernel_tail(max_lines: int = 20, window_s: int = 120) -> list[str]:
+    """Kernel messages of the last window_s seconds about USB, camera, codec, audio and power.
+
+    An empty list is a result, not an error: it means the kernel logged nothing in that window (the stalls of T32 and
+    week 7 had no kernel message). Falls back to dmesg only when journalctl itself fails."""
+    try:
+        r = subprocess.run(["journalctl", "-k", "--since", f"-{window_s}s", "-q", "--no-pager"],
+                           capture_output=True, text=True, timeout=3)
+        if r.returncode == 0:
+            return [ln for ln in r.stdout.splitlines() if KERNEL_PAT.search(ln)][-max_lines:]
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(["dmesg", "--ctime"], capture_output=True, text=True, timeout=3)
+        if r.returncode == 0:
+            recent = _dmesg_recent(r.stdout.splitlines(), window_s)
+            return [ln for ln in recent if KERNEL_PAT.search(ln)][-max_lines:]
+    except Exception:
+        pass
+    return []
+
+
+# ---------------------------------------------------------------------------
 # GStreamer Pipeline Manager
 # ---------------------------------------------------------------------------
 class AbrCamPipeline:
@@ -337,7 +434,8 @@ class AbrCamPipeline:
         self.cfg = cfg
         self.mock = mock
         self.hls_dir = cfg["hls_dir"]
-        self.els = pick_elements(prefer_hw=cfg.get("prefer_hw", True) and not mock)
+        self.hw_jpeg = str(cfg.get("jpeg_decoder", "sw")).lower() == "hw"   # default "sw": see pick_elements
+        self.els = pick_elements(prefer_hw=cfg.get("prefer_hw", True) and not mock, hw_jpeg=self.hw_jpeg)
         self.video_dev = None if mock else (
             discover_video_device() if cfg["video_device"] == "auto" else cfg["video_device"]
         )
@@ -347,7 +445,7 @@ class AbrCamPipeline:
         if not mock and not self.video_dev:
             log.warning("No V4L2 camera found; falling back to --mock test source")
             self.mock = True
-            self.els = pick_elements(prefer_hw=False)
+            self.els = pick_elements(prefer_hw=False, hw_jpeg=self.hw_jpeg)
 
         self.has_audio = bool(self.els["aenc"]) and (self.mock or bool(self.audio_dev))
         self.osd_enabled = bool(cfg.get("osd_enabled", True))
@@ -360,10 +458,17 @@ class AbrCamPipeline:
         self._lock = threading.Lock()
         self._restarting = False
         self._last_jpeg = None
+        # week 7: flow monitor, stall counter, camera controls applied at every pipeline start
+        self.flow: FlowMonitor | None = None
+        self.stalls = 0
+        self.stall_timeout_s = float(cfg.get("stall_timeout_s", 5))
+        self.stall_log = cfg.get("stall_log", "/dev/shm/abrcam_stalls.jsonl")
+        self.camera_controls = dict(cfg.get("camera_controls", {}))
 
-    def _encoder_fragment(self, kbps: int, gop: int, dmabuf: bool = False) -> str:
+    def _encoder_fragment(self, kbps: int, gop: int, dmabuf: bool = False, name: str | None = None) -> str:
         venc = self.els["venc"]
         bps = kbps * 1000
+        nm = f" name={name}" if name else ""
         if venc == "v4l2h264enc":
             # Use gop-1 (e.g. 29) to match real USB webcam ~29.37 fps so 1s segments never overrun
             hw_gop = max(1, gop - 1)
@@ -372,15 +477,15 @@ class AbrCamPipeline:
                 f"repeat_sequence_header=1"
             )
             io_opt = " output-io-mode=dmabuf-import" if dmabuf else ""
-            return f'v4l2h264enc{io_opt} extra-controls="{extra}" ! video/x-h264,level=(string)4'
+            return f'v4l2h264enc{nm}{io_opt} extra-controls="{extra}" ! video/x-h264,level=(string)4'
         if venc == "x264enc":
             return (
-                f"x264enc bitrate={kbps} speed-preset=veryfast tune=zerolatency "
+                f"x264enc{nm} bitrate={kbps} speed-preset=veryfast tune=zerolatency "
                 f"key-int-max={gop} bframes=0 option-string=scenecut=0"
             )
         # openh264enc (Fedora default)
         return (
-            f"openh264enc bitrate={bps} gop-size={gop} complexity=low "
+            f"openh264enc{nm} bitrate={bps} gop-size={gop} complexity=low "
             f"rate-control=bitrate multi-thread=2"
         )
 
@@ -397,7 +502,7 @@ class AbrCamPipeline:
         # 1. Video source + zero-CPU MJPEG snapshot tap (on real camera)
         if self.mock:
             head = (
-                f"videotestsrc is-live=true pattern=ball ! "
+                f"videotestsrc name=cam is-live=true pattern=ball ! "
                 f"video/x-raw,format=I420,width={w},height={h},framerate={fps}/1"
             )
             if self.els["has_clockoverlay"]:
@@ -418,14 +523,20 @@ class AbrCamPipeline:
         else:
             # Tap raw MJPEG frames BEFORE v4l2jpegdec -> zero-CPU 720p JPEG snapshots!
             branches.append(
-                f'v4l2src device="{self.video_dev}" ! '
+                f'v4l2src name=cam device="{self.video_dev}" ! '
                 f"image/jpeg,width={w},height={h},framerate={fps}/1 ! tee name=jtee"
             )
             branches.append(
                 "jtee. ! queue max-size-buffers=2 leaky=downstream ! "
                 "appsink name=snapsink emit-signals=false max-buffers=1 drop=true sync=false"
             )
-            dec = 'v4l2jpegdec ! capssetter caps="video/x-raw,colorimetry=bt709"' if self.els["hw_dec"] else "jpegdec"
+            if self.els["hw_dec"]:
+                dec = 'v4l2jpegdec name=dec ! capssetter caps="video/x-raw,colorimetry=bt709"'
+            elif self.els["hw_conv"]:
+                # software decode in front of the hardware scaler: same bt709 caps as after the hardware decoder
+                dec = 'jpegdec name=dec ! capssetter caps="video/x-raw,colorimetry=bt709"'
+            else:
+                dec = "jpegdec name=dec"
             branches.append(
                 f"jtee. ! queue max-size-buffers=2 leaky=downstream ! {dec} ! tee name=vtee"
             )
@@ -434,9 +545,9 @@ class AbrCamPipeline:
         if self.has_audio:
             a_bps = self.cfg.get("audio_bitrate_kbps", 128) * 1000
             if self.mock:
-                asrc = "audiotestsrc is-live=true wave=sine freq=440 volume=0.05"
+                asrc = "audiotestsrc name=mic is-live=true wave=sine freq=440 volume=0.05"
             else:
-                asrc = f'alsasrc device="{self.audio_dev}"'
+                asrc = f'alsasrc name=mic device="{self.audio_dev}"'
             aenc = self.els["aenc"]
             branches.append(
                 f"{asrc} ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=1 ! "
@@ -451,7 +562,7 @@ class AbrCamPipeline:
         for idx, r in enumerate(self.cfg["renditions"]):
             rdir = os.path.join(self.hls_dir, r["name"])
             os.makedirs(rdir, exist_ok=True)
-            enc = self._encoder_fragment(r["bitrate_kbps"], gop, dmabuf=use_dmabuf)
+            enc = self._encoder_fragment(r["bitrate_kbps"], gop, dmabuf=use_dmabuf, name=f"enc{idx}")
             sink_name = f"hls{idx}"
             if self.els["hls_sink"] == "hlssink3":
                 sink_str = (
@@ -503,6 +614,8 @@ class AbrCamPipeline:
             self.pipeline = Gst.parse_launch(launch)
             self.osd_el = self.pipeline.get_by_name("osd")
             self.snap_sink = self.pipeline.get_by_name("snapsink")
+            self.flow = FlowMonitor()
+            self.flow.attach(self.pipeline)
 
             bus = self.pipeline.get_bus()
             bus.add_signal_watch()
@@ -514,6 +627,14 @@ class AbrCamPipeline:
                 raise RuntimeError("Failed to set GStreamer pipeline to PLAYING")
             self.started_at = time.time()
             self.last_error = None
+        self.apply_camera_controls()
+
+    def apply_camera_controls(self) -> None:
+        """Set the V4L2 controls from config "camera_controls" (e.g. exposure_dynamic_framerate = 0,
+        so that a dim scene cannot lower the frame rate and stretch the 29-frame GOP beyond 1 s)."""
+        for name, value in self.camera_controls.items():
+            ok, msg = set_v4l2_control(self.video_dev, name, value)
+            log.info("camera control %s=%s: %s", name, value, "ok" if ok else msg)
 
     def stop(self) -> None:
         with self._lock:
@@ -570,6 +691,51 @@ class AbrCamPipeline:
                         buf.unmap(info)
         return self._last_jpeg
 
+    def check_stall(self) -> tuple[str, float] | None:
+        """(stage, seconds) of the stage that has been silent longest, or None while everything flows."""
+        if self.flow is None or self.pipeline is None or self._restarting:
+            return None
+        if time.time() - self.started_at < 12:  # start-up: encoders and sinks need a few seconds
+            return None
+        stalled = self.flow.stalled(self.stall_timeout_s)
+        return stalled[0] if stalled else None
+
+    def record_stall(self, where: str, why: str, background: bool = False) -> dict:
+        """Write what we know at the moment of a stall to the journal and to stall_log (JSON lines).
+
+        The flow snapshot is taken at once; the slow parts (kernel log, vcgencmd, up to ~4 s when the system is
+        wedged) run in a thread when background=True, so that the restart is not delayed by the diagnosis."""
+        diag = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "why": why,
+            "first_silent_stage": where,
+            "uptime_s": int(time.time() - self.started_at),
+            "restarts": self.restarts,
+            "playlist_age_s": self.playlist_age_s(),
+            "flow": self.flow.snapshot() if self.flow else {},
+        }
+        self.stalls += 1
+
+        def finish():
+            diag["kernel"] = kernel_tail()
+            try:
+                r = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=1)
+                diag["throttled"] = r.stdout.strip().split("=", 1)[-1]
+            except Exception:
+                pass
+            log.error("STALL DIAG %s", json.dumps(diag))
+            try:
+                with open(self.stall_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(diag) + "\n")
+            except OSError:
+                pass
+
+        if background:
+            threading.Thread(target=finish, daemon=True).start()
+        else:
+            finish()
+        return diag
+
     def playlist_age_s(self) -> float | None:
         pl = os.path.join(self.hls_dir, self.cfg["renditions"][0]["name"], "stream.m3u8")
         if not os.path.exists(pl):
@@ -580,6 +746,7 @@ class AbrCamPipeline:
         return {
             "backend": "gstreamer-hw" if self.els["hw_enc"] else "gstreamer-sw",
             "encoder": self.els["venc"],
+            "jpeg_decoder": "hw" if self.els["hw_dec"] else "sw",
             "hls_sink": self.els["hls_sink"],
             "mock": self.mock,
             "video_dev": self.video_dev,
@@ -587,6 +754,8 @@ class AbrCamPipeline:
             "osd_enabled": self.osd_enabled,
             "uptime_s": int(time.time() - self.started_at),
             "restarts": self.restarts,
+            "stalls": self.stalls,
+            "flow": self.flow.snapshot() if self.flow else {},
             "playlist_age_s": self.playlist_age_s(),
             "last_error": self.last_error,
             "renditions": self.cfg["renditions"],
@@ -710,14 +879,25 @@ def make_handler(cam: AbrCamPipeline, sampler: TelemetrySampler, web_dir: str | 
 # Watchdog thread (internal stall check + systemd sd_notify heartbeat)
 # ---------------------------------------------------------------------------
 def watchdog_loop(cam: AbrCamPipeline, stop_ev: threading.Event):
-    while not stop_ev.wait(4.0):
+    """Every 2 s: heartbeat to systemd, then two checks.
+    1. a stage silent for stall_timeout_s (default 5 s) -> diagnose + restart the pipeline (week 7);
+    2. a playlist older than 10 s -> restart (week 5; also covers a stall after the probes, e.g. in hlssink2)."""
+    while not stop_ev.wait(2.0):
         sd_notify("WATCHDOG=1")
         uptime = time.time() - cam.started_at
         if uptime < 12:
             continue
+        hit = cam.check_stall()
+        if hit:
+            where, silent = hit
+            log.error("Stage '%s' delivered no buffer for %.1f s; triggering recovery", where, silent)
+            cam.record_stall(where, f"stage silent {silent:.1f} s", background=True)
+            cam.restart(f"stalled at {where}")
+            continue
         age = cam.playlist_age_s()
         if age is not None and age > 10.0:
             log.error("Playlist stale (%.1f s > 10 s); triggering recovery", age)
+            cam.record_stall("playlist", f"playlist {age:.1f} s old", background=True)
             cam.restart("stale playlist")
 
 

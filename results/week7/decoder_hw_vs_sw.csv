@@ -1,0 +1,3 @@
+run,minutes,samples,cpu_mean_pct,cpu_p95_pct,temp_max_c,stalls,restarts_max
+soak_run1_hwdec.csv,16.8,455,99.4,118.2,39.4,2,2
+soak_run2_swdec.csv,60.0,1657,86.9,95.8,38.9,0,0

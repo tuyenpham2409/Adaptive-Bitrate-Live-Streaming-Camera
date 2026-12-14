@@ -30,3 +30,7 @@ Measured logs are in `data/week3/` (A = 2 s segments, B = 1 s / sync 3 (chosen),
 - `w6_ladder_sim.py`: closed-loop Hybrid ABR on the T30 tc schedule with the SystemC wire rates (500k vs 400k vs 350k 360p,
   single-bitrate 720p baseline) -> `results/week6/w6_ladder_sim.csv`, `fig_w6_ladder_sim.png`.
 - UML `06_level3_component`, `07_daemon_state`, `08_week6_tests`.
+
+## Week 7
+- `make_figs_w7.py`: the three pipeline stalls of the one-hour soak T32 (CPU of the daemon, playlist age, a 60 s window around
+  each stall) -> `results/week7/fig_w7_t32_stalls.png`, `results/week7/t32_stall_events.csv`.
