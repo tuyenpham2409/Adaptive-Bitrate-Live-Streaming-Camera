@@ -1,0 +1,16 @@
+chờ đến 17:36:26
+now 17:36:35
+soak còn chạy: 0
+mẫu: 1625  cuối: 17:36:05,87.7,37.4,0x0,3325,90,6.39,1,3,0.8
+throttled: throttled=0x0
+temp: temp=39.4'C
+daemon: active nginx: active
+journal restart/error 75 phút: 7
+Dec 14 16:23:47 abr-cam python3[7606]: BrokenPipeError: [Errno 32] Broken pipe
+Dec 14 16:54:08 abr-cam python3[9406]: 16:54:08 [ERROR] Playlist stale (13.4 s > 10 s); triggering recovery
+Dec 14 16:54:08 abr-cam python3[9406]: 16:54:08 [WARNING] Restarting pipeline (stale playlist)...
+Dec 14 17:23:18 abr-cam python3[9406]: 17:23:18 [ERROR] Playlist stale (12.7 s > 10 s); triggering recovery
+Dec 14 17:23:18 abr-cam python3[9406]: 17:23:18 [WARNING] Restarting pipeline (stale playlist)...
+Dec 14 17:34:27 abr-cam python3[9406]: 17:34:27 [ERROR] Playlist stale (11.1 s > 10 s); triggering recovery
+Dec 14 17:34:27 abr-cam python3[9406]: 17:34:27 [WARNING] Restarting pipeline (stale playlist)...
+đã chép CSV về laptop: 1625 mẫu
