@@ -1,0 +1,4 @@
+rendition,full_kbps,floor_kbps,mean_kbps,saving_pct,psnr_fixed,psnr_adaptive,ssim_fixed,ssim_adaptive,quiet_seconds_pct
+720p,2500,1000.0,2128,14.9,45.8,45.39,0.9822,0.9815,12.0
+540p,1200,480.0,1022,14.9,43.0,42.63,0.9709,0.9695,12.0
+360p,400,260.0,365,8.7,40.0,39.72,0.9609,0.9597,12.0

@@ -1,0 +1,11 @@
+motion energy per second: min 0.43 median 4.43 max 43.06; quiet window starts at 45 s (1.47), busy window at 0 s (16.47)
+{'size': '1280x720', 'clip': 'quiet', 'target_kbps': 500, 'actual_kbps': 504, 'psnr_db': 44.318972, 'ssim': 0.981426}
+{'size': '1280x720', 'clip': 'quiet', 'target_kbps': 800, 'actual_kbps': 804, 'psnr_db': 44.988361, 'ssim': 0.982497}
+{'size': '1280x720', 'clip': 'quiet', 'target_kbps': 1200, 'actual_kbps': 1205, 'psnr_db': 45.408154, 'ssim': 0.983325}
+{'size': '1280x720', 'clip': 'quiet', 'target_kbps': 1800, 'actual_kbps': 1805, 'psnr_db': 46.596407, 'ssim': 0.984728}
+{'size': '1280x720', 'clip': 'quiet', 'target_kbps': 2500, 'actual_kbps': 2502, 'psnr_db': 46.986061, 'ssim': 0.98555}
+{'size': '1280x720', 'clip': 'busy', 'target_kbps': 500, 'actual_kbps': 501, 'psnr_db': 37.700536, 'ssim': 0.963649}
+{'size': '1280x720', 'clip': 'busy', 'target_kbps': 800, 'actual_kbps': 801, 'psnr_db': 40.142963, 'ssim': 0.970739}
+{'size': '1280x720', 'clip': 'busy', 'target_kbps': 1200, 'actual_kbps': 1201, 'psnr_db': 42.100576, 'ssim': 0.974681}
+{'size': '1280x720', 'clip': 'busy', 'target_kbps': 1800, 'actual_kbps': 1799, 'psnr_db': 44.013444, 'ssim': 0.977744}
+{'size': '1280x720', 'clip': 'busy', 'target_kbps': 2500, 'actual_kbps': 2497, 'psnr_db': 44.85695, 'ssim': 0.979496}
