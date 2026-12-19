@@ -6,7 +6,7 @@ Period: week 1 to week 7 (November to December 2026). Repository: https://github
 
 ## Abstract
 
-We built a camera appliance on a Raspberry Pi 4 that streams live video and sound over Wi-Fi to a web browser and keeps the picture running when the viewer's bandwidth changes. A USB webcam and microphone feed a GStreamer daemon that decodes the camera's MJPEG on the CPU, then scales and encodes the video three times (720p, 540p, 360p) on the Pi's hardware video block, encodes the audio once, and writes HLS segments to RAM. A web player with our own "Hybrid" adaptive-bitrate controller selects the rendition. With the final ladder the player went through a nine-step bandwidth sweep from 5 Mbit/s down to 0.7 Mbit/s and back with **0 stalls and a latency of 3.3-3.4 s**, while the same sweep with a single 720p stream gave **46 stalls and a frozen picture for 43 % of the time**. The daemon needs 79-87 % of one CPU core (91 % with the hardware JPEG decoder) instead of 225 % for the first FFmpeg version. The system starts at boot, is served over HTTPS with a login, and recovers from a crash in 4 s. The design was modelled with UML, SystemC and Python, and the models predicted the measured segment rates to within 2.2 %. One reliability problem appeared late: in a one-hour soak the camera pipeline stopped three times for about 13 s. A stage monitor added in week 7 showed that the hardware JPEG decoder was the first stage to go silent in both stalls it recorded, and with the decoder moved to the CPU the daemon ran for two hours (two runs of 60 minutes, 122 minutes of continuous uptime) without a stall. Why the hardware decoder stops has not been analysed.
+We built a camera appliance on a Raspberry Pi 4 that streams live video and sound over Wi-Fi to a web browser and keeps the picture running when the viewer's bandwidth changes. A USB webcam and microphone feed a GStreamer daemon that decodes the camera's MJPEG on the CPU, then scales and encodes the video three times (720p, 540p, 360p) on the Pi's hardware video block, encodes the audio once, and writes HLS segments to RAM. A web player with our own "Hybrid" adaptive-bitrate controller selects the rendition. With the final ladder the player went through a nine-step bandwidth sweep from 5 Mbit/s down to 0.7 Mbit/s and back with **0 stalls and a latency of 3.3-3.4 s**, while the same sweep with a single 720p stream gave **46 stalls and a frozen picture for 43 % of the time**. The daemon needs 79-87 % of one CPU core (91 % with the hardware JPEG decoder) instead of 225 % for the first FFmpeg version. The system starts at boot, is served over HTTPS with a login, and recovers from a crash in 4 s. The design was modelled with UML, SystemC and Python, and the models predicted the measured segment rates to within 2.2 %. One reliability problem appeared late: in a one-hour soak the camera pipeline stopped three times for about 13 s. A stage monitor added in week 7 showed that the hardware JPEG decoder was the first stage to go silent in both stalls it recorded, and with the decoder moved to the CPU the daemon ran for two hours (two runs of 60 minutes, 122 minutes of continuous uptime) without a stall. Why the hardware decoder stops has not been analysed. Week 7 also added a content-aware bitrate for the 720p stream (a quiet scene is encoded at 1.0 to 2.5 Mbit/s instead of a fixed 2.5 Mbit/s; the encoder follows the change within 1 to 2 s and the segments stay 1.02 s long) and evaluated two learned ABR controllers on the board: a tabular Q-learning policy gave 19 % less bitrate than the rule-based Hybrid controller in the T33 sweep, and a small neural-network policy gave 52 % more bitrate but stalled nine times against once on a fast-changing bandwidth profile (one run each), so Hybrid stays. The Pi 4 has no power sensor; the supply-voltage flags stayed clear in every test, including a run with all cores busy.
 
 ## 1. Goal and requirements
 
@@ -82,6 +82,16 @@ The player (`web/app.js`, `web/hybrid_abr.js`) runs hls.js 1.7.4 from a local fi
 
 The JavaScript controller and the Python reference give the same decision on all 4000 test vectors (T23, run in CI).
 
+### 2.6 Content-aware bitrate (week 7)
+
+A quiet scene needs fewer bits than a busy one for the same picture, and the hardware encoder spends its whole target bitrate either way (Section 4.5). `daemon/content_aware.py` lets the 720p encoder follow the scene:
+
+- **Measure:** a tap behind the decoder delivers 10 frames/s of 160x90 gray to an appsink (leaky queue, it cannot block the video path). `MotionMeter` gives the share of pixels whose gray level changed by more than 12 (`activity_pct`). A subject that fills part of the picture counts, sensor noise does not.
+- **Decide (once a second):** the peak of the last second is mapped linearly from `quiet_pct` (0.3 %) to `busy_pct` (3 %) onto 0.4 to 1.0 times the configured bitrate (2500 -> 1000 kbit/s). Up at once; down only after `hold_s` = 3 s of calm and by at most 20 % per second. No motion data for 3 s means full bitrate (fail safe), and so does every pipeline restart.
+- **Apply:** `set_rendition_bitrate()` sets the `video_bitrate` control of the running `v4l2h264enc`. Nothing else is sent (Section 4.5 shows why).
+- **Scope:** only 720p adapts by default (the only rendition that was measured); the master playlist keeps the declared `BANDWIDTH`, so the player's ABR sees the same ladder as before. The loop is wrapped so that an exception cannot touch the video path, and `GET /api/health` shows `content_aware` (activity, ratio, state, current bitrates, number of changes).
+- **Cost:** the frame difference takes 3.2 ms in pure Python on the Pi and 0.3 ms with numpy, which the meter uses when it is installed (optional). The daemon process used 84 % and 87 % of one core with the feature off and 90 % and 90 % with it on (four 60 s measurements, numpy active): about 5 points, most of it the software scaling of the tap, not the difference. 16 unit tests (`tests/test_content_aware.py`) cover the meter, the controller (hold, steps, partial motion, fail safe) and the wiring with a running mock pipeline.
+
 ## 3. Modelling
 
 The models were built before the board tests and then checked against them. Three tools were used: UML (PlantUML, 8 diagrams in `models/uml/`), SystemC 2.3.4 (`models/abr_pipeline_v3.cpp`, `models/abr_pipeline_v4.cpp`) and Python (`models/*.py`).
@@ -132,9 +142,9 @@ The models predict the pattern (which step stalls, which switches happen) and th
 
 ## 4. Test results
 
-Tests T1-T7 (weeks 1-2: camera, microphone and the first hardware-encoded stream) are described in the week 1 and 2 reports, which are not part of this repository. T8 to T38 are in the weekly reports in `docs/reports/`; T39 and T40 are new in week 7.
+Tests T1-T7 (weeks 1-2: camera, microphone and the first hardware-encoded stream) are described in the week 1 and 2 reports, which are not part of this repository. T8 to T38 are in the weekly reports in `docs/reports/`; T39 to T50 are new in week 7.
 
-### 4.1 Overview of T8 to T40
+### 4.1 Overview of T8 to T50
 
 | ID | Week | Test | Result | Pass |
 |---|---|---|---|---|
@@ -171,6 +181,13 @@ Tests T1-T7 (weeks 1-2: camera, microphone and the first hardware-encoded stream
 | T38 | 6 | Regression and CI | 4000/4000, tools 10/10, `bash -n`, `py_compile` | yes |
 | T39 | 7 | Stage flow monitor, stall log tool, decoder option and stall recovery, mock pipeline on the laptop | 14 of 14; a frozen pipeline is detected in about 2 s (timeout set to 2 s), logged and restarted | yes (laptop only) |
 | T40 | 7 | Board: stage monitor with the hardware JPEG decoder (17 min), then with software `jpegdec` (two runs of 60 min) | hardware: 2 stalls, the decoder first silent both times; software: 0 stalls and 0 restarts in both runs, CPU 87 % and 79 %, 38.9 C, RSS flat | yes |
+| T41 | 7 | Segment rates on the second Pi (software JPEG decode, 63 segments per rendition) | 620 / 1421 / 2722 kbit/s, within 2 % of SystemC v4 (609 / 1432 / 2766) and equal to T31 on the first Pi | yes |
+| T42-T45 | 7 | Nine-step sweeps on the second Pi in a cafe (public Wi-Fi), `sync=3` and `sync=4` | 0 / 2 / 3 / 1 stalls; see Section 4.4; T33 (home) stays the reference | partly |
+| T46 | 7 | Supply voltage and load: six phases, 90 s each, up to all four cores busy (`tools/power_log.py`) | 0 under-voltage, frequency-cap or throttle samples; 44 C at most; daemon 0 restarts | yes |
+| T47 | 7 | Board: tabular Q-learning ABR (`?abr=q`) in the T33 sweep | 0 stalls, but 19 % less bitrate than Hybrid, 10 switches against 4, stays at 540p with an unlimited link | no (not adopted) |
+| T48 | 7 | Board: runtime bitrate change on the hardware encoder, rate against quality of a quiet and a busy scene | the encoder follows `video_bitrate` within 1-2 s; a quiet scene at 1.2 Mbit/s equals a busy one at 2.5 Mbit/s | yes |
+| T49 | 7 | Board: three controllers on the same fast-changing bandwidth profile (8 min each) | Hybrid 915 kbit/s, 1 stall; Hybrid `responsive` 1086, 3; tiny-MLP RL policy 1389, 9 stalls | Hybrid kept |
+| T50 | 7 | Board: content-aware bitrate in the daemon (live camera, 10-minute run with a viewer) | 589 segments of 1.02 s in 10 minutes (none shorter than 0.5 s), 0 stalls, 0 restarts, 4 to 17 % less 720p bitrate with a person in view, CPU +5 points | yes |
 
 ### 4.2 Bitrate against bandwidth (the main result)
 
@@ -206,6 +223,80 @@ At 2.5 Mbit/s the adaptive stream plays 540p without a stall, while 720p alone n
 
 The hardware encoder reached the target bitrates within 0.2 % and ran 2.5x faster than libx264 at 720p; software encoding of all three renditions would need 1/1.26 + 1/1.86 + 1/3.19 = 1.64 times real time and cannot run on the Pi.
 
+### 4.4 The second Pi in a cafe (T41 to T45)
+
+After the first Pi was replaced, the same software ran on a new board (software JPEG decode). T41 measured the segment rates (above) and T42 to T45 repeated the nine-step sweep of T33, but in a cafe on its public Wi-Fi, while T33 had been run at home. The Wi-Fi link itself was good (5 GHz, 433 Mbit/s, -55 dBm, 1 failed transmission in 798 000), but throughput and ping varied much more than at home.
+
+| Run | Stalls | Median latency | Minimum buffer | Mean level | Switches |
+|---|---|---|---|---|---|
+| **T33, old Pi, home, `sync=3`** | **0** | **3.35 s** | **1.18 s** | **1919 kb/s** | **4** |
+| T42, cafe, `sync=3` | 0 | 5.64 s | 3.64 s | 1916 kb/s | 4 |
+| T43, cafe, `sync=3` | 2 | 3.21 s | 0.07 s | 1846 kb/s | 14 |
+| T44, cafe, `sync=3`, forced-level guard | 3 | 3.49 s | 0.07 s | 1897 kb/s | 7 |
+| T45, cafe, `sync=4`, guard | 1 | 4.40 s | 0.06 s | 1907 kb/s | 4 |
+
+What the logs show: single segments that took 2.8 s or more (one 720p segment at 967 kbit/s while its neighbours ran at 6-12 Mbit/s; one 360p segment at 206 kbit/s), which no controller can hide with a buffer of 2.5 s; and a thin margin at the 0.7 Mbit/s step, where the 360p stream needs about 620 kbit/s on a link of 665 kbit/s. The Pi was not the cause: its daemon reported 0 stalls, Nginx 0 errors, and the segments left once a second. The sweeps also exposed a defect in the player. On a load error hls.js searches for another level starting from `(i + loadLevel) mod n`, which from the lowest level makes the highest one the first candidate, and writes it to `nextAutoLevel`; in T43 the controller jumped from 360p to 720p on the 1.2 Mbit/s step and the buffer drained. `web/hybrid_abr.js` now accepts a forced level only when it is at or below the current target (5 checks in `tests/test_abr_port.js`; they fail on the old code). It has not been confirmed in the browser in a case that triggered the original error. We keep T33 as the reference result, because it was measured on the home network; the cafe runs show how much a noisy link costs. The proof that the cafe Wi-Fi is the cause would be to repeat the sweep at home with the final code.
+
+### 4.5 Content-aware bitrate (T48 and T50)
+
+**Can the encoder do it?** With the real camera, a `video_bitrate` change made while the pipeline was PLAYING was followed within 1 to 2 s: 2350 kbit/s at the 2.5 Mbit/s target, then 957-1108 at 1.0, 558-619 at 0.6 and 1916-2023 at 2.0 Mbit/s. (A first test with a synthetic noise source ("snow") seemed to show that the encoder ignores the change; that source hits the encoder's quantiser limit and says nothing about the camera, so the result was discarded.) The encoder spends its whole target for any content (803-806 kbit/s for a target of 800, 2506 for 2500), so a lower rate for a quiet scene must be set.
+
+**What does a quiet scene need?** A 60 s recording (still for about 35 s, waving for about 24 s) was cut into its quietest and busiest 12 s (motion energy 0.39 against 10.5) and encoded at five rates by the hardware encoder (GOP 29, no B-frames, as in the daemon); PSNR and SSIM are measured against the original frames (this ffmpeg has no VMAF).
+
+| Target | Quiet scene PSNR / SSIM | Busy scene PSNR / SSIM |
+|---|---|---|
+| 500 kbit/s | 42.43 dB / 0.9795 | 38.43 dB / 0.9659 |
+| 800 kbit/s | 43.53 dB / 0.9826 | 40.73 dB / 0.9746 |
+| 1200 kbit/s | 44.30 dB / 0.9844 | 42.40 dB / 0.9796 |
+| 1800 kbit/s | 45.86 dB / 0.9867 | 44.29 dB / 0.9837 |
+| 2500 kbit/s | 46.47 dB / 0.9878 | 45.34 dB / 0.9858 |
+
+![Quality against bitrate for a quiet and a busy scene, and the controller replayed on the recording.](../results/week7/fig_content_aware.png)
+
+The quiet scene reaches the quality of the busy scene at 2.5 Mbit/s with about 1.6 Mbit/s (36 % less). Replaying the controller on the recorded motion trace and reading the quality from these curves gives a mean of 1763 kbit/s instead of 2500 (29 % less) for 1.2 dB less PSNR (44.8 against 46.0 dB) and 0.002 less SSIM; in the 35 quiet seconds 1257 kbit/s (50 % less, 2.1 dB less). This is an estimate from measured curves, not an encoded stream.
+
+**A defect found on the way.** The first integration sent `video_bitrate`, `video_gop_size` and `repeat_sequence_header` at every change, as at start-up. Every change then made the encoder insert an extra IDR frame, and `hlssink2` cut a 0.03 s segment after it: in a test with the real camera 16 of 39 segments were shorter than 0.5 s and the playlist alternated 0.036 s and 0.985 s. Sending `video_bitrate` alone left all 21 segments at 1.020-1.024 s, and the segment size followed the target (target 2500 -> 1000: 1067, 1051, 1032 kbit/s; -> 600: about 650; -> 2500: about 2580; -> 1500: about 1550, one segment late each time). The daemon sends only `video_bitrate`. The first test measured bytes only and could not have found this; the playlist had to be looked at.
+
+**In the daemon (T50, cafe, 720p).** With a person moving all the time (activity 1 to 15 %) 85 consecutive segments were 1.019-1.025 s long, 0 shorter than 0.5 s, and the mean segment rate was 2255 kbit/s against 2722 kbit/s with the fixed rate (17 % less); the activity stayed in the moving or busy range, so this is the hard case. In a 10-minute run with one headless viewer pulling the 720p stream, the daemon wrote 589 consecutive 720p segments of 1.018-1.026 s (0 shorter than 0.5 s); the controller spent 65 % of the time in the busy, 35 % in the moving and 0 % in the quiet state, the mean 720p segment rate was 2604 kbit/s against 2722 with the fixed rate (4 % less) and the lowest segment rate was 1326 kbit/s. The viewer fetched 590 segments without an error, the daemon reported 0 stalls and 0 restarts (127 bitrate changes), the journal had no stall, watchdog or error line, and `get_throttled` stayed 0x0. Somebody sat in front of the camera and the background had people moving, so the quiet state was never reached and the saving was small; the saving depends on the scene, as the quiet-scene estimate above shows. Not tried: a run of an hour or more.
+
+Limits: one scene and one recording; PSNR and SSIM, no VMAF; only 720p was measured (540p and 360p can be added to `adapt` but their floor was not measured); the thresholds `quiet_pct` and `busy_pct` depend on the room (flicker or people in the background raise the quiet level, and the controller then stays near the full rate, which is safe but saves nothing); the declared `BANDWIDTH` in the playlist is not lowered, so the saving does not change the player's decisions, only the bytes on the link and the quality it gets at a given rate. Using it to let the player choose a higher rendition on a slow link would need the real segment size in the playlist or in the ABR, which we did not build.
+
+### 4.6 Learned ABR controllers (T47 and T49): evaluated, not adopted
+
+We asked whether a learned controller beats the fixed constants of Hybrid. The closed-loop simulator of week 4 was extended (`models/abr_ml_bench.py`, `abr_mlp.py`, `abr_mlp_eval.py`) and four candidates were compared on the live ladder (declared 670/1575/3043, real 620/1422/2725 kbit/s): RobustMPC (no learning), a gradient-boosting throughput predictor with the same look-ahead planner (the idea of Fugu), a tabular Q-learning policy and a 16-32-32-3 MLP trained with DQN (the idea of Pensieve), all with the reward bitrate - mu x stall seconds - switch cost. Two first runs were wrong and were thrown away: with a small stall penalty the learned controllers looked best by QoE while stalling 150 times, and a look-ahead planner with only a terminal buffer penalty plans "one more 720p segment, then drop" forever. The browser versions (`QCore`, `MLPCore` in `web/hybrid_abr.js`, tables in `web/q_policy.js`, `web/mlp_policy.js`, selected with `?abr=q` and `?abr=mlp`) give the Python decisions on 6000 test vectors each, 0 differences.
+
+**T47, Q-learning in the T33 sweep (cafe, `sync=3`):** 0 stalls, but a mean level of 1552 kbit/s against 1916-1919 for Hybrid (T42, T33), 10 switches against 4, and it stayed at 540p in the unlimited steps (100 % and 97 %). The cause is in the table: in that state "stay at 540p" scores 13.4 and "go to 720p" 10.4, and the buffer at the decision was 3.25-3.7 s in the simulator but 3.0-3.4 s on the board, which puts the decision into a neighbouring bin where the learned values prefer staying: the policy is sensitive to a 0.3 s offset. The simulator had predicted the same stall count as Hybrid and 1 % more bitrate in this sweep.
+
+**T49, the same fast-changing bandwidth profile for three controllers** (`scripts/tc_profile.sh`, `scripts/profiles/volatile_777.csv`: a 5 s random walk between 0.9 and 6 Mbit/s with a 3 s dip to 0.7 Mbit/s about every 40 s, 480 s; cafe, `sync=3`; one run each):
+
+| | Hybrid `balanced` (current) | Hybrid `responsive` | Tiny-MLP RL policy |
+|---|---|---|---|
+| Mean level | 915 kbit/s | 1086 kbit/s (+19 %) | 1389 kbit/s (+52 %) |
+| Time at 720p / 540p / 360p | 1 / 24 / 75 % | 6 / 29 / 64 % | 19 / 30 / 51 % |
+| **Stalls** | **1** | 3 | **9** |
+| Seconds with an empty buffer | 0 | 2 | 7 |
+| Switches | 29 | 42 | 41 |
+| Minimum buffer | 0.26 s | 0.03 s | 0.03 s |
+| Time on a level whose BANDWIDTH exceeds the link | 16 % | 19 % | 26 % |
+
+![The three runs on the same bandwidth profile; red markers are stalls.](../results/week7/fig_t49_volatile.png)
+
+`responsive` is Hybrid with `n_up` 1, `hold` 2 s, `m_up` 0.9 (a preset in `hybrid_abr.js`, not the default). The simulator had predicted 856, 987 and 1383 kbit/s and 2.3, 2.4 and 6.6 stalls per run for the three, so the bitrates agree with the board and the board stalled somewhat more than predicted. The learned policy buys 52 % more bitrate with nine times the stalls. For a live camera whose headline result is no stall (T33), we keep Hybrid `balanced`. Each cell is one run on a noisy link, so the 1 / 3 / 9 stall counts are an indication, not statistics; `responsive` in particular needs repeated runs before it could be called better or worse.
+
+### 4.7 Supply voltage and load (T46, logged through T50)
+
+The Pi 4 has no current or power sensor and no ADC on its 5 V input (`vcgencmd pmic_read_adc` exists only on the Pi 5), so watts and the real input voltage cannot be measured on the board. What the firmware reports, and what `tools/power_log.py` records every 2 s (running on the board as a service since 19 December, 3474 samples by 16:56), is `get_throttled` (bit 0 input under 4.63 V now, bit 1 frequency capped, bit 2 throttled, bit 3 soft temperature limit, and the same events since boot), the SoC rail voltages (they show the clock changing between 0.85 and 0.92 V, not the supply), temperature, clock, CPU, memory and Wi-Fi throughput. T46 marked six phases (a 40 s cool-down is not in the table):
+
+| Phase (about 90 s) | CPU (share of all four cores) | Temperature (max) | ARM clock | Under-voltage / cap / throttle samples |
+|---|---|---|---|---|
+| Stream, one browser viewer (720p) | 23 % | 31.6 C | 1761 MHz mean | 0 |
+| Plus two headless viewers (8.9 Mbit/s Wi-Fi tx) | 26 % | 31.1 C | 1800 MHz | 0 |
+| Plus four busy processes (nice 19) | **99.4 %** | **44.3 C** | 1800 MHz | 0 |
+| Daemon stopped, camera idle | 0.5 % | 30.1 C | 666 MHz | 0 |
+| Daemon restarted, one viewer | 24 % | 31.1 C | 1742 MHz | 0 |
+
+Over the whole log (14:58 to 16:56: 3474 samples, including the sweeps T47 and T49, the camera session, the encoding probe at up to 89 % CPU and the content-aware tests T50) the under-voltage, frequency-cap, throttle and hwmon alarm flags never rose, the sticky flags since boot stayed 0 (`get_throttled = 0x0`), and the highest temperature was 63.7 C (during the encoding probe; 29-32 C in T47, 53-58 C in T49 and T50, when the room was warmer). The supply therefore never fell under 4.63 V and the board never throttled, but this proves only the absence of a dip below that threshold; it says nothing about the margin. A USB-C power meter between the supply and the Pi is needed for watts, which would also give the energy per hour of streaming. (A first version of the logger had the Wi-Fi tx and rx columns swapped; it was caught because 90 kbit/s was impossible during 5.6 Mbit/s of viewers, fixed, and the 281 rows already written were corrected.)
+
 ## 5. Hardware acceleration
 
 Week 3 and 4 ran at Level 1: the CPU decoded the MJPEG, scaled the picture three times and encoded the audio three times, and only the H.264 encoding was in hardware (225 % of one core). Week 5 moved decoding and scaling to the V4L2 block (Level 3) and encoded the audio once. With Amdahl's law, S = 1 / ((1 - p) + p/s + c), the larger accelerated fraction p and the smaller overhead gave a 2.48x lower CPU load (225 % to 90.9 %), 22.6 C lower temperature (62.5 to 39.9 C) and 35.7 % less memory (129 to 79-85 MB). The T32 soak confirmed this over an hour: mean 93 % of a core, 40.9 C at most, never throttled.
@@ -223,6 +314,23 @@ In week 7 the JPEG decoding went back to the CPU (decode in software, scaling an
 | One hour of streaming with the hardware JPEG decoder (T32) | 1625 samples with no gap; 3 pipeline stalls (Section 7) |
 | Two hours with software JPEG decode (T40, two runs of 60 min) | 1657 and 1656 samples, no gap, 0 stalls, 0 restarts, RSS 85 to 87 MB and 87 to 88 MB (+1.3 and +1.5 MB/h): the first clean runs longer than 30 min, so `stability_report.py` gives its verdict: no leak trend, no restart, no throttling |
 | Player after a daemon restart | froze until F5 because `hlssink2` writes `#EXT-X-ENDLIST` while stopping; fixed in week 6, player reloads itself, restart at 17:48:13 and playing again at 17:48:17 |
+
+### 6.1 Security and robustness audit (week 7)
+
+Before the freeze the code base was read for mistakes. Ten of the twelve new tests in `tests/test_week7.py` fail on the committed version and pass now.
+
+| Finding | Change |
+|---|---|
+| A web page on another site could send a form POST to the API and restart the pipeline (CSRF), and `OPTIONS` answered with a CORS header | POST needs `Content-Type: application/json` (415 otherwise), an `Origin` header must match the host (403), no CORS header; other devices on the LAN that open the page by IP or `abr-cam.local` are not affected (200) |
+| Path check by string prefix accepted a sibling such as `hls_evil` | `os.path.commonpath` (`_inside()`) |
+| A repeated `/api/telemetry` poll ran `vcgencmd` and `ss` every time | one sampler with a lock, at most one measurement per 1.5 s |
+| `/api/snapshot` could return a picture from before a stall | picture older than 5 s answers "not ready" |
+| `restart()` could run twice at once (bus error and watchdog) | non-blocking `_restart_lock` |
+| Default web password in the repository | none: `install.sh` and `setup_tls_auth.sh` generate a random password when none is given, shown once |
+| Service ran with full privileges | systemd sandbox (`NoNewPrivileges`, `ProtectSystem=full`, `ProtectHome=read-only`, kernel and cgroup protection, `RestrictAddressFamilies`, ...): `systemd-analyze security` 9.2 UNSAFE -> 6.9 MEDIUM, camera, microphone, API, telemetry and snapshot unchanged on the Pi |
+| hls.js error recovery could raise the level from the lowest to the highest (T43) | forced rises ignored (Section 4.4) |
+
+A correction to an earlier figure: the 40.1 dB PSNR in T21 belongs to the 360p stream at 500 kbit/s; the final ladder has 400 kbit/s and was not measured again.
 
 ## 7. The camera pipeline stops by itself: traced to the hardware JPEG decoder
 
@@ -270,7 +378,11 @@ The decoder is the stage where both recorded stalls began, and with software dec
 - A fourth 240p rendition (model: 456 kb/s, encoder load 85.5 %) was not built.
 - A/V sync (T19) and the frame statistics (T20) were measured on the FFmpeg pipeline and not repeated on the daemon; the number includes about 50 ms of phone delay.
 - All viewers in T18 ran on one laptop, so Wi-Fi contention between several devices was not isolated.
-- The certificate is self-signed and the default login must be changed; the SD card is not read-only.
+- The certificate is self-signed (its name does not follow the Pi's IP) and the SD card is not read-only. The login password is random unless chosen at install time; it must be kept private.
+- The cafe runs (T42 to T45) did not repeat the zero-stall result of T33; we believe the public Wi-Fi is the cause but did not prove it at home with the final code.
+- Content-aware bitrate: one scene, no VMAF, 720p only, thresholds per room; the playlist keeps the declared BANDWIDTH (Section 4.5).
+- The learned ABR controllers were tested on one fast-changing profile, one run each, and not trained on real traces; `responsive` was not repeated.
+- Watts and the real 5 V input voltage were not measured (no sensor on the Pi 4, no USB-C meter used).
 - WebRTC for latency below 300 ms was not built; HLS gives 3.3-3.4 s.
 
 ## 9. Who did what
@@ -283,7 +395,7 @@ Work packages: WP1 capture and hardware encoding (Doanh), WP2 segmenting, server
 | 4 | A/V sync, frame statistics, quality (T19-T21); also ran T15, T18 and T22 on the board | watchdog and health timer, monitor and stability tools (T17), viewer load tool and model, README and demo | Hybrid controller in Python and JavaScript, E2E test, tool suite, runbook (T15, T23) |
 | 5 | GStreamer Level-3 daemon, board benchmark (T24-T28) | Nginx HTTPS and login, systemd notify watchdog, installer | Hybrid upgrades, offline UI, 4000-vector parity (T29) |
 | 6 | segment rates T31, single-bitrate baseline T34 with Van | soak T32, Wi-Fi drop, player self-reload fix, laptop access-point script, clean install T35 | SystemC v4, ladder fix, catch-up, T33 and T34, tools, Report week 6 (T30b, T36-T38) |
-| 7 | planned: dim-light T20, A/V sync on the daemon | planned: boot time with the daemon | flow monitor, stall tools, decoder option, board soaks (T40), README, final report and slides (T39, T40) |
+| 7 | planned: dim-light T20, A/V sync on the daemon | planned: boot time with the daemon | flow monitor, stall tools, decoder option, board soaks (T40), README, final report and slides (T39, T40); cafe sweeps, security audit, supply-voltage logging, content-aware bitrate and the evaluation of learned ABR controllers (T41-T50) |
 
 ## 10. Conclusion
 
@@ -297,6 +409,10 @@ The final system meets the requirements: a Raspberry Pi 4 produces three hardwar
     sudo scripts/tc_steps.sh wlan0 60                           # T33 / T34 sweep, viewer open on ?abr=custom&sync=3&rc=0
     python3 tools/abr_run_summary.py --run "T33=data/week6/pi/t33/abr_log_*.csv,data/week6/pi/t33/tc_steps_*.csv"
     python3 models/make_figs_w7.py                              # Figure of Section 7
+    python3 -m unittest tests.test_content_aware                # Section 2.6 (laptop, GStreamer needed for the mock pipeline)
+    python3 models/abr_ml_bench.py --ladder live --episodes 4000 --mu-stall 25 --buf-lambda 5   # Section 4.6 simulation
+    sudo scripts/tc_profile.sh wlan0 scripts/profiles/volatile_777.csv 480                    # T49 profile
+    python3 tools/power_summary.py data/week7/pi/power/power_log.csv                         # Section 4.7
 
 ## Appendix B: Where the data is
 
@@ -304,5 +420,6 @@ The final system meets the requirements: a Raspberry Pi 4 produces three hardwar
 |---|---|
 | `data/week3` to `data/week6` | raw logs of every board test (CSV, text) |
 | `results/week3` to `results/week7` | summaries and figures |
-| `models/` | models, figure scripts, UML sources and images |
+| `data/week7/pi/` | T40 soaks, T41-T45 (second Pi), T47, T49 (`t49_*`), `power/` (supply-voltage log), `content_aware/` (T48 probe) |
+| `models/` | models, figure scripts, UML sources and images; `abr_ml_bench.py`, `abr_mlp.py`, `abr_mlp_eval.py` (learned ABR) |
 | `docs/reports/` | the weekly reports (Word) |
