@@ -52,6 +52,8 @@ curl -s 127.0.0.1:8080/api/health | python3 -m json.tool | grep -E 'jpeg_decoder
 | T49 | Hybrid, `responsive`, MLP trên cùng profile biến động | `data/week7/pi/t49_*` |
 | T50 | bitrate động trong daemon (12 phút, 0 stall) | `data/week7/pi/content_aware` |
 | T52 | FFmpeg so với GStreamer: 191 / 165 % so với 82 % một nhân | `data/week7/pi/bench` |
+| T54 | soak 30 phút với bitrate động: 0 stall, 0 restart | `data/week7/pi/t54_soak30` |
+| T55, T56 | quét T33 ở nhà trên Pi mới, bitrate động tắt / bật: 0 stall, 21-22 lần đổi mức | `data/week7/pi/t55_home_off`, `t56_home_on` |
 
 **B3. T20 trong ánh sáng yếu** (việc dở từ tuần 4, dừng stream ~2 phút): che nửa ống kính, `scripts/capture_check.sh` với `exposure_dynamic_framerate` bật rồi tắt, ghi fps. Cho biết điều khiển này có làm giảm fps trong cảnh tối không. Lưu ý bitrate động đọc chuyển động từ ảnh: cảnh tối có nhiễu cảm biến có thể làm `activity_pct` cao hơn.
 
@@ -63,9 +65,9 @@ curl -s 127.0.0.1:8080/api/health | python3 -m json.tool | grep -E 'jpeg_decoder
 
 **B7. (Tuỳ chọn) lặp lại T19 (A/V sync) và T20 trên daemon** bằng `docs/week4_runbook.md`; hiện hai số đó là của bản FFmpeg (báo cáo mục 8 đã ghi rõ).
 
-**B8. Soak từ 1 giờ trở lên với bitrate động bật cho cả 3 luồng** (mới 12 phút + các phép đo ngắn; chưa có số liệu dài hơn). Trên Pi: `scripts/soak_log.sh out.csv 3600`, sau đó `python3 tools/stability_report.py out.csv` và `python3 tools/stall_summary.py /dev/shm/abrcam_stalls.jsonl`; trong lúc chạy `python3 tools/content_trace.py 600 > trace.csv` một lần để kiểm tra mọi segment vẫn dài ~1,02 s (không có segment ngắn) và số lần đổi bitrate. Nếu có stall hoặc segment ngắn: đặt `"enabled": false` trong `content_aware` rồi khởi động lại daemon (`/etc/abrcam/config.json`).
+**B8. Soak với bitrate động bật cho cả 3 luồng: 30 phút xong (T54, 19/12 23:21: 0 stall, 0 restart, CPU 85 %, segment đều 1,02 s). Muốn kết luận về rò rỉ bộ nhớ thì chạy từ 1 giờ trở lên** (tuỳ chọn). Trên Pi: `scripts/soak_log.sh out.csv 3600`, sau đó `python3 tools/stability_report.py out.csv` và `python3 tools/stall_summary.py /dev/shm/abrcam_stalls.jsonl`; trong lúc chạy `python3 tools/content_trace.py 600 > trace.csv` một lần để kiểm tra mọi segment vẫn dài ~1,02 s (không có segment ngắn) và số lần đổi bitrate. Nếu có stall hoặc segment ngắn: đặt `"enabled": false` trong `content_aware` rồi khởi động lại daemon (`/etc/abrcam/config.json`).
 
-**B9. Lặp lại quét T33 ở nhà với code cuối** (`sudo scripts/tc_steps.sh wlan0 60`, trình duyệt `?abr=custom&sync=3&rc=0`). Báo cáo mục 4.4 ghi "tin là Wi-Fi quán cà phê gây stall nhưng chưa chứng minh"; một lần chạy sạch ở nhà sẽ chứng minh. Mở trang không có `rc=0` thì tự tải lại khi daemon khởi động lại; có `rc=0` thì phải F5.
+**B9. Quét T33 ở nhà với code cuối: xong 19/12 (T55 bitrate động tắt, T56 bật).** Cả hai 0 stall (buffer tối thiểu 0,39 s và 1,12 s), nhưng đổi mức 21 và 22 lần (T33: 4), chủ yếu 720p/540p ở bậc 5 Mbit/s: stall ở quán là do Wi-Fi, còn việc đổi mức nhiều hơn T33 chưa tìm ra nguyên nhân (báo cáo mục 4.4). Nếu còn thời gian: thử `?preset=quality` hoặc hạ `m_down` để xem có bớt đổi mức không (`models/abr_custom.py` có mô hình để thử trước). Mở trang không có `rc=0` thì tự tải lại khi daemon khởi động lại; có `rc=0` thì phải F5.
 
 **B10. (Tuỳ chọn) 360p ở bậc 0,7 Mbit/s với bitrate động**, cảnh yên: so quét với `content_aware.enabled` bật và tắt (cùng profile, `scripts/tc_profile.sh`). Báo cáo mục 4.5 chỉ suy ra từ kích thước segment (464 thay vì 620 kbit/s) rằng biên tăng từ 8 % lên khoảng 30 %.
 
@@ -97,7 +99,7 @@ CI hiện chỉ chạy `node tests/test_abr_port.js`, `py_compile` và `bash -n`
 
 - `docs/reports/Final report.docx` sinh từ `docs/final_report.md` (đã dựng lại ngày 19/12 với T41–T53): sửa Markdown rồi chạy lại `python3 tools/md_to_docx.py docs/final_report.md "docs/reports/Final report.docx"` (cần `pip install python-docx`).
 - **Phải người làm:** (1) đối chiếu bảng yêu cầu R1–R8 (mục 1) với đề của môn, vì đề gốc không nằm trong repo; (2) điền "Personal contribution" tuần 3 của Doanh và Tuyên (báo cáo tuần 3 để trống hai ô này nên mục 9 ghi "chưa viết"); (3) T1–T7 (tuần 1–2) không có trong repo, nếu cần thì thêm bảng từ báo cáo tuần 1–2; (4) nếu B3–B5, B8–B10 có số mới, sửa mục 4, mục 6, mục 8 và bảng T; (5) xuất PDF để nộp.
-- **Báo cáo tuần 7 theo mẫu progress report** (`docs/reports/Report week 7.docx`) chưa viết; dữ liệu đã có đủ (T39–T53, `data/week7`, `results/week7`).
+- **Báo cáo tuần 7 theo mẫu progress report: đã viết** (`docs/report_week7.md` -> `docs/reports/Report week 7.docx`, bắt đầu đúng chỗ báo cáo tuần 6 kết thúc: T35 và các vấn đề còn mở của tuần 6, Bảng 1). **Còn phải người làm:** điền mục 3 "Personal contribution" của Doanh và Tuyên (đang để trong ngoặc vuông), kiểm tra khoảng thời gian báo cáo (14/12 tối đến 20/12) và ghi lại tỷ lệ hoàn thành.
 - `docs/status_vs_requirements.md` và bản Word còn số liệu 14/12: cập nhật tỷ lệ hoàn thành theo T41–T53 và các việc đã đóng.
 - `docs/on_tap_bao_ve.md` (tài liệu riêng của bạn) còn vài dòng cũ: câu hỏi 15, mục 7, câu về path traversal (đã sửa trong code).
 - Figma và Jira (tuần 5–6) chưa cập nhật: cần tài khoản nhóm.
@@ -120,7 +122,7 @@ Bạn xác nhận ngày 19/12 là không cần slide trình bày nên bản Slid
 | Ngày | Việc |
 |---|---|
 | 19/12 | xong: T41–T53, báo cáo và README, push `week6` |
-| 20–21/12 | B8 (soak ≥ 1 giờ), B9 (T33 ở nhà), B3–B5; báo cáo tuần 7; cập nhật `status_vs_requirements` |
+| 20–21/12 | B3–B5; điền phần của Doanh và Tuyên trong báo cáo tuần 7; cập nhật `status_vs_requirements`; (tuỳ chọn) soak ≥ 1 giờ |
 | 21/12 | sửa báo cáo theo số mới, xuất PDF; gỡ sudo không mật khẩu (B0) |
 | 22/12 | code freeze: Pull Request `week6` -> `main`, tag v1.0, kiểm tra bản clone sạch |
 | trước 31/12 | nộp |
