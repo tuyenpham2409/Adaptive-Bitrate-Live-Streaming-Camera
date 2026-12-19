@@ -1,0 +1,11 @@
+clock,rate
+13:17:47,none
+13:18:47,5mbit
+13:19:47,2500kbit
+13:20:47,1200kbit
+13:21:47,700kbit
+13:22:47,1200kbit
+13:23:47,2500kbit
+13:24:47,5mbit
+13:25:47,none
+limit removed on wlan0

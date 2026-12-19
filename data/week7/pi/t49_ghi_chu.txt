@@ -1,0 +1,7 @@
+T49 - 3 lan chay tren Pi that, CUNG profile mang bien dong (scripts/profiles/volatile_777.csv, scripts/tc_profile.sh, 480 s), 19/12/2026 16:01-16:30, quan ca phe, sync=3, rc=0.
+  base       ?abr=custom&sync=3&rc=0&run=base           Hybrid preset balanced (hien tai)
+  responsive ?abr=custom&preset=responsive&sync=3&rc=0  Hybrid n_up 1, hold 2 s, m_up 0,9 (huong 1: chinh tham so)
+  mlp        ?abr=mlp&sync=3&rc=0                       MLP 16-32-32-3 hoc tang cuong (models/abr_mlp.py, mu_stall 120), web/mlp_policy.js
+Tong hop: tools/abr_volatile_summary.py -> results/week7/t49_volatile_summary.csv, fig_t49_volatile.png. Mo phong du doan: results/week7/abr_mlp_eval.csv.
+Moi ben chi MOT lan chay, mang quan ca phe nhieu; so sanh nay la chi bao, khong phai thong ke.
+Nguon (logger dien ap, 241-243 mau moi lan): 0 sut ap / giam xung / throttle, CPU TB ~25 %, daemon NRestarts=0 suot buoi.

@@ -1,0 +1,13 @@
+T47 - chinh sach Q-learning (?abr=q&sync=3&rc=0), 19/12/2026 15:21:27-15:30:27, quan ca phe, Pi 192.168.1.212, Chrome tren laptop.
+Muc dich: thu huong "ML" (Q-table 495x3 huan luyen trong models/abr_ml_bench.py, thang bitrate that cua Pi, 4000 episode) tren Pi that, so voi Hybrid.
+Ma: web/hybrid_abr.js (QCore), web/q_policy.js (bang Q, sinh boi models/export_q_policy.py), tests/test_abr_q_port.js (6000 quyet dinh, 0 sai lech Python/JS).
+Log trinh duyet bat dau 15:21:52 (25 s sau khi tc bat dau, mat 25 s dau cua buoc "none" dau tien).
+
+Ket qua (tools/abr_run_summary.py, results/week7/t47_vs_hybrid_summary.csv, fig_t47_q_policy.png):
+  0 stall, buffer toi thieu 0,62 s, do tre trung vi 2,92 s, 10 lan doi muc, muc bitrate trung binh 1552 kbit/s.
+  Hybrid cung kich ban: T33 (nha) 0 stall, 4 lan doi, 1919 kbit/s; T42 (quan) 0 stall, 4 doi, 1916; T43 (quan) 2 stall, 14 doi, 1846.
+  Diem yeu cua Q: o hai buoc khong gioi han (~25-30 Mbit/s) no o lai 540p (100 % buoc dau, 97 % buoc cuoi), khong len 720p; o buoc 5 Mbit/s chi 72 % o 720p (Hybrid 85-100 %).
+  Nguyen nhan (da kiem tra bang Q): o trang thai (muc 540p, buffer 2,5-3,5 s, uoc luong cao nhat) Q[o lai 540p]=13,4 > Q[len 720p]=10,4; trong mo phong buffer luc quyet dinh o muc 3,25-3,7 s
+  (bin >3,5 thi len 720p) con thuc te ~3,0-3,4 s => chinh sach nhay cam voi lech buffer 0,3 s va chua duoc huan luyen/kiem tra tot duong di len tu 540p khi bang thong rat cao.
+Ket luan: Q-learning khong tot hon Hybrid tren sweep nay (cung 0 stall, nhung bitrate thap hon 19 %, doi muc nhieu gap 2,5 lan). Khong doi.
+Nguon (logger dien ap, pha T47_sweep_Qpolicy, 272 mau): 0 sut ap / giam xung / throttle, CPU TB 24 %, toi da 33 %, daemon NRestarts=0.

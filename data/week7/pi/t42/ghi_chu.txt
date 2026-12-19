@@ -1,0 +1,11 @@
+MANG (theo nguoi dung): T42-T45 chay o QUAN CA PHE tren Wi-Fi cong cong cua quan; T33 (Pi cu, 14/12) chay o NHA tren Wi-Fi nha. Luc do ngay 19/12: Pi va laptop cung noi 5 GHz kenh 48 (80 MHz), tin hieu -55 dBm, toc do lien ket 433 Mbit/s, tx failed 1/798 nghin goi; kenh 48 chi thay mang dang dung.
+T42: bai quet tc 9 x 60 s tren Pi (hostname abr-cam, IP 192.168.1.212, Wi-Fi), ngay 19/12/2026.
+Pi: Raspberry Pi 4 Model B Rev 1.5, 4 GB, Debian 13, kernel 6.18.60+rpt-rpi-v8, GStreamer 1.26.2, daemon ban cuoi (jpeg_decoder = sw, stall_timeout_s = 5).
+Nguoi xem: Chrome tren laptop (192.168.1.148, cung Wi-Fi), URL https://192.168.1.212/?abr=custom&sync=3&rc=0, nguoi dung dang nhap va bam Clear Log truoc khi chay (log bat dau o t_s = 106 s).
+tc: sudo scripts/tc_steps.sh wlan0 60, chay nen tren Pi tu 12:46:57 den 12:55:57; xong thi tu go gioi han (xac nhan: wlan0 chi con fq_codel). Co lenh du phong tu go sau 640 s.
+Truoc khi chay: nginx cho thay 192.168.1.148 tai deu tung segment 720p moi giay (200 OK).
+
+Ket qua tom tat: 0 stall, 4 lan doi rendition dung cac buoc nhu T33; xuong 540p sau 6 s, xuong 360p sau 7 s, len 540p sau 8 s, len 720p sau 9 s.
+LUU Y KHI SO VOI T33: ngay tu dau (truoc khi bat tc) trinh phat da lech so voi T33: buffer 3,6-5,7 s (T33: toi da 3,3 s) va do tre trung vi 5,64 s (T33: 3,35 s), khong doi trong ca 9 phut.
+Quy tac hop le cua runbook tuan 6 la buffer_s max < 5 s: log nay co buffer max 5,7 s nen KHONG dat quy tac do. Nguyen nhan nhieu kha nang la trinh phat da bi dung/tab nen truoc khi bat dau (hls.js chi bat kip khi do tre chi cao hon muc tieu khoang 1 s; xa hon thi khong bat kip), chua xac nhan. Playlist cua Pi khong doi (TARGETDURATION 1, EXTINF ~1,02 s) va cau hinh Pi khong doi so voi luc do T33.
+Vi vay buffer toi thieu 3,64 s (T33: 1,18 s) la bien an toan lon hon do dieu kien bat dau, khong phai Pi tot hon. Can chay lai voi trang tai moi (Ctrl+Shift+R), kiem tra do tre ~3,3 s truoc khi bat tc.

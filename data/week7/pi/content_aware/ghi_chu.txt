@@ -1,0 +1,16 @@
+T48 - bitrate dong theo noi dung (huong "3" cua bang ML), 19/12/2026 15:52-15:58, Pi 4, camera USB MJPEG 1280x720, daemon dung ~6 phut roi bat lai (kiem tra: active, 12 segment).
+Cong cu: tools/content_probe.py (energy chuyen dong 160x90, ma hoa cua so 12 s quiet/busy bang h264_v4l2m2m GOP 29 khong B-frame, PSNR/SSIM bang ffmpeg; VMAF khong co trong ffmpeg nay),
+/tmp/cam_rt.py (doi video_bitrate khi dang PLAYING voi camera that; ban sao trong scratchpad, khong nam trong repo).
+Ban quay 60 s: 59 % so giay nang luong < 1,0 (yen), 41 % > 5 (nguoi dung vay tay).
+
+1) Doi bitrate luc chay HOAT DONG voi camera that: 2350 -> 1000 (doc 957-1108) -> 600 (558-619) -> 2000 (1916-2023 kbit/s), bam trong 1-2 s.
+   LUU Y DINH CHINH: lan do dau voi nguon nhieu tong hop (videotestsrc snow) cho thay dau ra nhay len ~3,45 Mbit/s va khong bam theo; do la hien tuong cua nguon nhieu cuc doan (QP toi thieu), KHONG phai gioi han cua encoder. Khong dung ket qua do.
+2) Encoder bam sat muc tieu cho moi noi dung (800k -> 803-806k, 2500k -> 2506-2507k): muon tiet kiem phai ha muc tieu.
+3) Chat luong 720p (PSNR dB / SSIM), canh yen | canh dong:
+   500k 42,43/0,9795 | 38,43/0,9659     800k 43,53/0,9826 | 40,73/0,9746     1200k 44,30/0,9844 | 42,40/0,9796
+   1800k 45,86/0,9867 | 44,29/0,9837    2500k 46,47/0,9878 | 45,34/0,9858
+   Canh yen dat chat luong cua canh dong o 2500k voi ~1600 kbit/s (-36 %).
+4) Bo dieu khien thu (nang luong -> 1000..2500 kbit/s, len ngay, xuong sau 3 s) phat lai tren ban quay: bitrate TB 1763 kbit/s (-29 %), PSNR TB -1,23 dB (46,03 -> 44,79), SSIM -0,0020;
+   o 35 s yen: 1257 kbit/s (-50 %), PSNR -2,08 dB, SSIM -0,0035. DAY LA UOC LUONG tu duong cong da do + chuoi nang luong, khong phai ban ma hoa lien tuc da chay.
+5) Chi phi tinh nang luong chuyen dong: 144 us/khung (numpy, 160x90) = 0,14 % mot nhan o 10 khung/s (chua tinh chi phi scale/gray trong GStreamer).
+Han che: mot canh, mot ban quay; khong co VMAF; chua co thu nghiem end-to-end trong daemon.

@@ -1,0 +1,25 @@
+T46 - dien ap / nguon (19/12/2026, Pi 4 moi 192.168.1.212, quan ca phe, daemon jpeg_decoder = sw)
+
+Cong cu: tools/power_log.py (ghi moi 2 s vao power_log.csv, chay lien tuc duoi dang dich vu tam abrcam-powerlog tu 14:58:11), tools/power_summary.py
+(bang results/week7/power_t46_summary.csv).
+
+GIOI HAN: Pi 4 khong co cam bien dong/cong suat va khong do duoc dien ap 5 V o cong vao (pmic_read_adc chi co tren Pi 5). So watt that va dien ap
+dau vao chi do duoc bang dong ho USB-C ben ngoai. Cot core_v la rail trong SoC (doi theo xung nhip), khong phai dien ap nguon. Bang chung ve nguon la
+co sut ap (get_throttled bit 0 = dang < ~4,63 V; bit 16 = da tung xay ra tu luc bat nguon).
+
+Cac pha (~90 s moi pha, danh dau bang /dev/shm/abrcam_phase), ket qua chay 14:59-15:07:
+  A  stream + 1 trinh duyet that (720p)            CPU 23 %, 30 C, ARM 1761 MHz trung binh
+  B  A + 2 viewer gia lap 720p tu laptop            CPU 26 %, 30 C, Wi-Fi tx 8,9 Mbit/s (3 nguoi xem x ~2,9 Mbit/s)
+  C  A + 4 tien trinh an CPU (nice 19)             CPU 99,4 %, nhiet do toi da 44,3 C, xung ARM giu 1800 MHz
+  D  nghi 40 s
+  E  daemon dung, camera rong                      CPU 0,5 %, 26 C, ARM 666 MHz, core 0,853 V
+  F/G khoi dong lai daemon + 1 viewer gia lap      binh thuong, 0 loi
+
+Ket qua: 0 mau co undervolt_now / freq_cap_now / throttled_now / hwmon_uv trong tat ca cac pha, ke ca khi CPU 99 %; co dai (since boot) sach:
+get_throttled = 0x0 sau 3 gio 10 phut chay tu luc bat nguon. Daemon: NRestarts=0, khong dong stall/watchdog trong journal, nginx tra 89 segment 200 trong 91 s
+o pha C (khong khoang trong).
+Han che: nguon dang dung (khong ro loai) chi duoc chung minh la khong sut duoi ~4,63 V; chua do duoc cong suat. Camera + mic USB cam o hub, khong do rieng.
+
+Loi da sua: ban dau power_log.py dat nham hai cot wlan_tx_kbps / wlan_rx_kbps (doc /proc/net/dev theo thu tu rx, tx nhung gan nguoc). Phat hien vi
+tx 90 kbit/s luc 2 viewer keo 5,6 Mbit/s la vo ly. Da sua script, doi lai 281 dong da ghi (14:58-15:07) va chay lai dich vu luc 15:07:59; cac dong sau do dung.
+Nhan pha "restart-fixed-logger" la luc chay lai logger.
