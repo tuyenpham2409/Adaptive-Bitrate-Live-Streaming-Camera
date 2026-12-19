@@ -1,0 +1,7 @@
+T54 - soak 30 phut voi bitrate dong bat cho ca 3 luong (19/12/2026 22:51-23:21, Pi 192.168.83.104, mang nha "HP 803").
+Daemon khoi dong lai ngay truoc khi bat dau (uptime 25 s), content_aware: adapt 720p,540p,360p, floors 0.4/0.4/0.65. Log: scripts/soak_log.sh (2 s) + tools/content_trace.py (moi segment) tren Pi; viewer 720p tu laptop: tools/hls_pull.py (1790 s).
+Ket qua (tools/stability_report.py + phan tich content_trace): 827 mau trong 29,9 phut, 0 stall, 0 restart, khong co khoang trong > 6 s, get_throttled 0x0; CPU daemon TB 85 % (p95 91, max 96), nhiet do 32,2 C (max 34,0), RSS 97 -> 98 MB (+0,9 MB/h), RAM trong -2,1 MB/h (chay < 30 phut nen khong co ket luan ro ri bo nho).
+1766 segment lien tiep moi luong, dai 1,016-1,027 s, khong segment nao < 0,5 s; 253 lan doi bitrate; trang thai quiet 84 %, moving 10 %, busy 6 % (it chuyen dong trong hinh);
+bitrate segment TB 1388 / 777 / 488 kbit/s (co dinh: 2722 / 1421 / 620) = giam 49 / 45 / 21 %; thap nhat 1197 / 677 / 459.
+Viewer (laptop): 1750 segment 720p, 310 MB, 1 loi (segment da bi xoa sau khi viewer cham hon 10 s: nginx error 23:17:47), 37 segment (2,1 %) tai lau hon thoi luong segment, cham nhat 5,6 s => Wi-Fi phia laptop; phia Pi playlist_age_s <= 1,0 s suot buoi.
+Han che: chi 30 phut, khong du de ket luan ve ro ri bo nho; canh it chuyen dong nen muc tiet kiem cao hon canh co nguoi.

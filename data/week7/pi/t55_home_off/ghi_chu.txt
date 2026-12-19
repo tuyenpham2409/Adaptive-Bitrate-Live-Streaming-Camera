@@ -1,0 +1,4 @@
+T55 - quet T33 o NHA (mang "HP 803"), Pi moi 192.168.83.104, 19/12/2026 23:25-23:34, bitrate dong TAT (cung code voi T42-T45 o quan ca phe), ?abr=custom&sync=3&rc=0&run=t55.
+tc: scripts/tc_steps.sh wlan0 60 (23:25:19-23:34:19). Ket qua (tools/abr_run_summary.py, results/week7/t55_t56_home_summary.csv, fig_t55_t56_home.png): 0 stall, buffer toi thieu 0,39 s (buoc 700 kbit/s), do tre trung vi 2,98 s, muc TB 1717 kb/s, 21 lan doi rendition (T33: 4).
+Doi muc nhieu o buoc 5 Mbit/s (720p/540p: 5 va 9 lan): uoc luong bang thong ~4500 kbit/s, 33 % tren nguong 3381 kbit/s de o lai 720p; mot segment cham keo uoc luong xuong duoi nguong (trong so 0,7 cho mau thap).
+KET LUAN: o nha khong con stall nhu o quan (T43-T45: 1-3 stall), nhung so lan doi muc van gap 5 lan T33 => Wi-Fi quan giai thich stall chu khong giai thich het viec doi muc; nguyen nhan chua tim ra (Pi moi/chip Wi-Fi, giai ma JPEG bang CPU, burst tbf: chua tach).
