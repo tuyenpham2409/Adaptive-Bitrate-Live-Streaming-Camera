@@ -226,3 +226,17 @@ input[type="range"] {
 .toggle-row:last-child { border-bottom: none; }
 .muted { color: var(--muted); font-size: 12px; }
 .hidden { display: none !important; }
+
+/* ---- live session log (web/logview.js) ---- */
+.log-card { max-width: 1440px; margin: 0 auto 20px; }
+.log-tools { display: flex; align-items: center; gap: 12px; font-weight: 400; font-size: 12px; color: var(--muted); }
+.log-tools label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.log-table { font: 11.5px/22px ui-monospace, monospace; }
+.log-scroll { position: relative; height: 330px; overflow: auto; background: #0d121c; outline: none; }
+#log-rows { position: absolute; left: 0; right: 0; top: 0; }
+.lr { display: grid; grid-template-columns: 52px 76px 118px 52px 82px 82px 74px 74px 58px 58px 46px 50px 38px 64px; height: 22px; white-space: nowrap; padding: 0 12px; min-width: 900px; }
+.lr span { overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+.lh { background: var(--panel-alt); color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); overflow-x: hidden; }
+.lr.ev { background: rgba(56, 189, 248, 0.10); color: var(--accent); }
+.lr.stall { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+.log-table { overflow-x: auto; }

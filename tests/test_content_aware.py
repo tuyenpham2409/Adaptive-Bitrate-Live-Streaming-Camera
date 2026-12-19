@@ -12,6 +12,7 @@ import content_aware as ca
 
 RENDITIONS = [{"name": "720p", "bitrate_kbps": 2500}, {"name": "540p", "bitrate_kbps": 1200}, {"name": "360p", "bitrate_kbps": 400}]
 N = ca.FRAME_BYTES
+ONLY720 = {"enabled": True, "adapt": ["720p"], "min_ratio": 0.4}      # the first tests are about one rendition
 
 
 class TestMotionMeter(unittest.TestCase):
@@ -58,14 +59,14 @@ class TestContentAwareRate(unittest.TestCase):
             for n, kb in ctrl.decide(t).items(): ctrl.applied(n, kb); out[n] = kb
         return out, t
 
-    def test_defaults_adapt_only_720p_and_start_at_full_bitrate(self):
+    def test_defaults_adapt_every_rendition_and_start_at_full_bitrate(self):
         c = ca.ContentAwareRate(RENDITIONS, {"enabled": True})
-        self.assertEqual(c.adapt, ["720p"]); self.assertEqual(c.cur["720p"], 2500)
+        self.assertEqual(c.adapt, ["720p", "540p", "360p"]); self.assertEqual(c.cur, {"720p": 2500, "540p": 1200, "360p": 400})
         out, _ = self.run_for(c, 5.0, 5)
         self.assertEqual(out, {}, "a busy scene must not change anything")
 
     def test_quiet_scene_goes_down_after_the_hold_time_and_in_steps(self):
-        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "hold_s": 3.0})
+        c = ca.ContentAwareRate(RENDITIONS, {**ONLY720, "hold_s": 3.0})
         _, t = self.run_for(c, 0.0, 3)
         self.assertEqual(c.cur["720p"], 2500, "still inside hold_s")
         seen = []
@@ -74,40 +75,57 @@ class TestContentAwareRate(unittest.TestCase):
         self.assertEqual(seen[-1], 1000)                            # 0.4 x 2500
         self.assertTrue(all(a > b for a, b in zip(seen, seen[1:])))
         self.assertTrue(all(a - b <= 500 + 25 for a, b in zip([2500] + seen, seen)), "step larger than down_step")
-        self.assertEqual(c.cur["540p"], 1200); self.assertEqual(c.cur["360p"], 400)
 
     def test_motion_restores_the_full_bitrate_within_a_second(self):
-        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "hold_s": 1.0})
+        c = ca.ContentAwareRate(RENDITIONS, {**ONLY720, "hold_s": 1.0})
         _, t = self.run_for(c, 0.0, 10); self.assertEqual(c.cur["720p"], 1000)
         out, t = self.run_for(c, 8.0, 1, t)
         self.assertEqual(out, {"720p": 2500})
 
     def test_partial_motion_gives_a_partial_bitrate(self):
-        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "hold_s": 0.0, "quiet_pct": 0.3, "busy_pct": 3.0})
+        c = ca.ContentAwareRate(RENDITIONS, {**ONLY720, "hold_s": 0.0, "quiet_pct": 0.3, "busy_pct": 3.0})
         _, t = self.run_for(c, 1.65, 12)                            # half way between quiet and busy
         self.assertAlmostEqual(c.cur["720p"], 2500 * (0.4 + 0.6 * 0.5), delta=100)
 
     def test_a_short_burst_inside_the_window_counts(self):
-        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "hold_s": 0.0})
+        c = ca.ContentAwareRate(RENDITIONS, {**ONLY720, "hold_s": 0.0})
         for k in range(10): c.feed(8.0 if k == 3 else 0.0, k * 0.1)
         c.decide(1.0)
         self.assertEqual(c.ratio, 1.0, "peak of the last second, not the mean")
 
     def test_no_samples_means_full_bitrate(self):
-        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "hold_s": 0.0})
+        c = ca.ContentAwareRate(RENDITIONS, {**ONLY720, "hold_s": 0.0})
         _, t = self.run_for(c, 0.0, 8); self.assertEqual(c.cur["720p"], 1000)
         out = c.decide(t + 5.0)
         self.assertEqual(out, {"720p": 2500}); self.assertIn("no motion data", c.reason)
 
-    def test_other_renditions_can_be_added_and_floors_hold(self):
-        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "adapt": ["720p", "540p", "nope"], "hold_s": 0.0})
-        self.assertEqual(c.adapt, ["720p", "540p"])
+    def test_default_floors_and_unknown_renditions(self):
+        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "hold_s": 0.0})
         self.run_for(c, 0.0, 12)
-        self.assertEqual((c.cur["720p"], c.cur["540p"], c.cur["360p"]), (1000, 475, 400))
+        self.assertEqual((c.cur["720p"], c.cur["540p"], c.cur["360p"]), (1000, 475, 250))     # 0.4 x 2500, 0.4 x 1200, 0.65 x 400
+        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "adapt": ["720p", "nope"], "hold_s": 0.0})
+        self.assertEqual(c.adapt, ["720p"])
+        self.run_for(c, 0.0, 12)
+        self.assertEqual((c.cur["720p"], c.cur["540p"], c.cur["360p"]), (1000, 1200, 400))
+
+    def test_each_rendition_has_its_own_floor(self):
+        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "adapt": ["720p", "540p", "360p"], "hold_s": 0.0,
+                                             "min_ratio": {"720p": 0.4, "540p": 0.5, "360p": 0.75}})
+        self.assertEqual(c.floor_ratio, {"720p": 0.4, "540p": 0.5, "360p": 0.75})
+        self.run_for(c, 0.0, 12)
+        self.assertEqual((c.cur["720p"], c.cur["540p"], c.cur["360p"]), (1000, 600, 300))
+        out, _ = self.run_for(c, 9.0, 1, 100.0)                     # motion: all three back to the configured rate at once
+        self.assertEqual(out, {"720p": 2500, "540p": 1200, "360p": 400})
+        self.assertLessEqual(max(c.cur[n] / c.max[n] for n in c.adapt if n != "x"), 1.0)
+
+    def test_a_number_applies_to_every_adapting_rendition(self):
+        c = ca.ContentAwareRate(RENDITIONS, {"enabled": True, "adapt": ["540p", "360p"], "hold_s": 0.0, "min_ratio": 0.5})
+        self.run_for(c, 0.0, 12)
+        self.assertEqual((c.cur["720p"], c.cur["540p"], c.cur["360p"]), (2500, 600, 200))
 
     def test_unknown_keys_are_ignored_and_defaults_kept(self):
         s = ca.settings({"enabled": True, "bogus": 1})
-        self.assertNotIn("bogus", s); self.assertEqual(s["min_ratio"], 0.4)
+        self.assertNotIn("bogus", s); self.assertEqual(s["min_ratio"]["720p"], 0.4)
 
 
 class TestDaemonWiring(unittest.TestCase):

@@ -438,5 +438,21 @@ class TestDaemonStallRecovery(unittest.TestCase):
         self.assertIsNone(self.cam.check_stall())
 
 
+class TestLogViewMarkup(unittest.TestCase):
+    """Week 7: the live session log (web/logview.js) is added to the page; the CSV download of the Stream Diagnostics card stays."""
+
+    def test_page_has_log_panel_and_keeps_csv(self):
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+        for ident in ("log-card", "log-scroll", "log-rows", "log-count", "log-follow", "log-events", "log-csv", "log-clear", "toggle-log", "csv", "clear"):
+            self.assertIn(f'id="{ident}"', html, ident)
+        self.assertLess(html.index("logview.js"), html.index("app.js"))      # window.logView must exist before app.js calls it
+
+    def test_app_feeds_and_resets_the_viewer(self):
+        js = open(os.path.join(ROOT, "web", "app.js"), encoding="utf-8").read()
+        self.assertIn("window.logView.update()", js)
+        self.assertIn("window.logView.reset()", js)
+        self.assertIn("window.abrLog = log", js)                            # the viewer reads the same array that the CSV is made from
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

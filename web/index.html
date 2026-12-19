@@ -39,6 +39,7 @@
           <button id="snap-btn" title="Download 720p JPEG snapshot">Snapshot</button>
           <button id="native">1:1 Pixels: OFF</button>
           <button id="toggle-stats" class="on">Stats</button>
+          <button id="toggle-log" class="on" title="Show or hide the live session log">Log</button>
         </div>
       </div>
     </section>
@@ -66,11 +67,31 @@
     </aside>
   </main>
 
+  <section id="log-card" class="card log-card">
+    <div class="card-head">
+      <span>Session log <span id="log-count" class="muted">0 rows</span></span>
+      <span class="log-tools">
+        <label><input type="checkbox" id="log-follow" checked> follow</label>
+        <label><input type="checkbox" id="log-events"> events only</label>
+        <button id="log-csv">Download CSV</button>
+        <button id="log-clear">Clear Log</button>
+      </span>
+    </div>
+    <div class="log-table">
+      <div id="log-head" class="lr lh"></div>
+      <div id="log-scroll" class="log-scroll" tabindex="0" aria-label="Session log">
+        <div id="log-spacer"></div>
+        <div id="log-rows"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- Vendored locally: works 100% offline / LAN-only with zero CDN dependency -->
   <script src="vendor/hls.min.js"></script>
   <script src="hybrid_abr.js"></script>
   <script src="q_policy.js"></script>
   <script src="mlp_policy.js"></script>
+  <script src="logview.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

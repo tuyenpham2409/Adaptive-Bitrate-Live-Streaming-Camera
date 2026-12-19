@@ -149,6 +149,7 @@
     };
     log.push(row);
     if (log.length > MAX_LOG_ROWS) log.splice(0, log.length - MAX_LOG_ROWS);
+    if (window.logView) window.logView.update();
 
     document.getElementById('st-res').textContent = `${row.level} (${row.decoded})`;
     document.getElementById('st-bw').textContent = `${row.est_kbps} kb/s`;
@@ -254,7 +255,7 @@
     a.click();
   };
 
-  document.getElementById('clear').onclick = () => { log.length = 0; stalls = 0; switches = 0; reconnects = 0; };
+  document.getElementById('clear').onclick = () => { log.length = 0; stalls = 0; switches = 0; reconnects = 0; document.getElementById('count').textContent = '0 rows'; if (window.logView) window.logView.reset(); };
 
   // Self-healing (see rcSec above). A live stream never ends, so 'ended' always means a pipeline restart (#EXT-X-ENDLIST).
   // The watchdog covers the other case: playlist or segments stop and hls.js neither errors nor recovers.

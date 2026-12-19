@@ -6,7 +6,9 @@ Input: a camera recording (MJPEG in mkv, 40-60 s, e.g. made by `ffmpeg -f v4l2 -
 2. each window is encoded at several bitrates with the Pi hardware H.264 encoder (h264_v4l2m2m, GOP 29, no B-frames, like the daemon)
 3. PSNR / SSIM of the decoded result against the original frames (VMAF is not in this ffmpeg build), achieved bitrate
 Output: probe.csv (clip, target_kbps, actual_kbps, psnr_db, ssim) and probe_energy.csv.
-Usage: content_probe.py cap.mkv --out DIR [--window 12] [--rates 500,800,1200,1800,2500]"""
+For the smaller renditions (--size 960x540 or 640x360 --tag 540p) the clip is scaled to that size, encoded, and the decoded result is scaled back
+to 1280x720 before PSNR / SSIM, i.e. the quality a viewer sees on a 720p screen (as in tools/quality_eval.py).
+Usage: content_probe.py cap.mkv --out DIR [--window 12] [--rates 500,800,1200,1800,2500] [--size 1280x720 --tag 720p]"""
 import argparse, os, re, subprocess, sys, csv
 import numpy as np
 
@@ -27,7 +29,10 @@ def window(e, w, pick):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("clip"); ap.add_argument("--out", required=True)
     ap.add_argument("--window", type=int, default=12); ap.add_argument("--rates", default="500,800,1200,1800,2500")
+    ap.add_argument("--size", default="1280x720"); ap.add_argument("--tag", default="")
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    W, H = (int(x) for x in a.size.split("x")); small = (W, H) != (1280, 720); tag = a.tag or ("" if not small else f"{H}p")
+    suffix = f"_{tag}" if tag else ""
     e = energy(a.clip)
     with open(os.path.join(a.out, "probe_energy.csv"), "w") as f: f.write("second,energy\n" + "".join(f"{i},{v:.3f}\n" for i, v in enumerate(e)))
     q0, qe = window(e, a.window, "min"); m0, me = window(e, a.window, "max")
@@ -38,15 +43,24 @@ def main():
         run(["ffmpeg", "-v", "error", "-y", "-ss", str(t0), "-t", str(a.window), "-i", a.clip, "-vf", "scale=1280:720,fps=30,format=yuv420p", ref])
         for r in [int(x) for x in a.rates.split(",")]:
             enc = os.path.join(a.out, f"{name}_{r}.mp4")
-            run(["ffmpeg", "-v", "error", "-y", "-i", ref, "-c:v", "h264_v4l2m2m", "-b:v", f"{r}k", "-g", "29", "-bf", "0", "-an", enc])
+            src = ref
+            if small:                                                       # encode at the rendition size
+                src = os.path.join(a.out, f"src_{name}_{tag}.y4m")
+                if not os.path.exists(src):
+                    run(["ffmpeg", "-v", "error", "-y", "-i", ref, "-vf", f"scale={W}:{H}:flags=lanczos,format=yuv420p", src])
+            run(["ffmpeg", "-v", "error", "-y", "-i", src, "-c:v", "h264_v4l2m2m", "-b:v", f"{r}k", "-g", "29", "-bf", "0", "-an", enc])
             dur = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", enc]).stdout.strip() or a.window)
             kbps = os.path.getsize(enc) * 8 / 1000 / dur
-            m = run(["ffmpeg", "-hide_banner", "-i", enc, "-i", ref, "-lavfi", "[0:v][1:v]psnr;[0:v][1:v]ssim", "-f", "null", "-"]).stderr
+            up = "[0:v]scale=1280:720:flags=bicubic[d];" if small else ""
+            dec = "[d]" if small else "[0:v]"
+            m = run(["ffmpeg", "-hide_banner", "-i", enc, "-i", ref, "-lavfi",
+                     f"{up}{dec}split[p][q];[1:v]split[r][t];[p][r]psnr;[q][t]ssim", "-f", "null", "-"]).stderr
             psnr = re.findall(r"PSNR.*average:([\d.]+)", m); ssim = re.findall(r"SSIM.*All:([\d.]+)", m)
-            rows.append(dict(clip=name, target_kbps=r, actual_kbps=round(kbps), psnr_db=float(psnr[-1]) if psnr else float("nan"), ssim=float(ssim[-1]) if ssim else float("nan")))
+            rows.append(dict(size=a.size, clip=name, target_kbps=r, actual_kbps=round(kbps), psnr_db=float(psnr[-1]) if psnr else float("nan"), ssim=float(ssim[-1]) if ssim else float("nan")))
             print(rows[-1]); os.remove(enc)
+        if small and os.path.exists(os.path.join(a.out, f"src_{name}_{tag}.y4m")): os.remove(os.path.join(a.out, f"src_{name}_{tag}.y4m"))
         os.remove(ref)
-    with open(os.path.join(a.out, "probe.csv"), "w", newline="") as f:
+    with open(os.path.join(a.out, f"probe{suffix}.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
 
 if __name__ == "__main__": main()

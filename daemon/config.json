@@ -16,7 +16,7 @@
   "jpeg_decoder": "sw",
   "stall_timeout_s": 5,
   "stall_log": "/dev/shm/abrcam_stalls.jsonl",
-  "content_aware": {"enabled": true, "adapt": ["720p"], "min_ratio": 0.4, "quiet_pct": 0.3, "busy_pct": 3.0, "hold_s": 3.0},
+  "content_aware": {"enabled": true, "adapt": ["720p", "540p", "360p"], "min_ratio": {"720p": 0.4, "540p": 0.4, "360p": 0.65}, "quiet_pct": 0.3, "busy_pct": 3.0, "hold_s": 3.0},
   "camera_controls": {"exposure_dynamic_framerate": 0},
   "renditions": [
     {"name": "720p", "width": 1280, "height": 720, "bitrate_kbps": 2500, "bandwidth_kbps": 3043},

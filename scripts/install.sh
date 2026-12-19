@@ -35,10 +35,14 @@ systemctl disable --now abr-hls abr-health.timer 2>/dev/null || true
 sed -e "s|__ABRCAM_USER__|${RUN_USER}|g" \
     -e "s|__ABRCAM_DIR__|${REPO_DIR}|g" \
     "$REPO_DIR/systemd/abrcam-daemon.service" > /etc/systemd/system/abrcam-daemon.service
+sed -e "s|__ABRCAM_USER__|${RUN_USER}|g" \
+    -e "s|__ABRCAM_DIR__|${REPO_DIR}|g" \
+    "$REPO_DIR/systemd/abrcam-powerlog.service" > /etc/systemd/system/abrcam-powerlog.service
 systemctl daemon-reload
 systemctl enable --now abrcam-daemon.service
+systemctl enable --now abrcam-powerlog.service     # supply-voltage log: /var/log/abrcam/power_log.csv (survives reboots)
 
 echo ""
 echo "ABR-Cam Pro installed!"
 echo "  Open: https://abr-cam.local/  (user: ${AUTH_USER}; password: the one you gave, or the one printed in step 3)"
-echo "  Logs: journalctl -u abrcam-daemon -f"
+echo "  Logs: journalctl -u abrcam-daemon -f   (supply voltage / throttling: /var/log/abrcam/power_log.csv)"

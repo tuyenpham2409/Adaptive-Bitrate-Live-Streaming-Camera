@@ -1,0 +1,22 @@
+[Unit]
+Description=ABR-Cam supply-voltage and load logger (throttle flags, rail voltages, temperature, clock, CPU)
+After=local-fs.target
+
+[Service]
+Type=simple
+User=__ABRCAM_USER__
+SupplementaryGroups=video
+ExecStart=/usr/bin/python3 __ABRCAM_DIR__/tools/power_log.py --out /var/log/abrcam/power_log.csv --interval 2
+LogsDirectory=abrcam
+Restart=on-failure
+RestartSec=5
+Nice=10
+
+# The Pi 4 has no power sensor; this records get_throttled (under-voltage, frequency cap, throttling), rail voltages, temperature, clock and CPU.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -63,7 +63,7 @@ Then open `https://abr-cam.local/` (or the Pi's IP) and accept the certificate w
 | `&src=URL` | other master playlist; `&cap=1` limits the rendition to the player size |
 
 The page shows level, bandwidth estimate, buffer, latency, stalls, switches and Pi telemetry (CPU, temperature), and
-can download its log as CSV (the input of `tools/abr_run_summary.py`).
+can download its log as CSV (the input of `tools/abr_run_summary.py`). Below the player the **Session log** panel shows the same rows live (newest at the bottom, "follow" keeps it scrolled, "events only" lists the rendition changes and stalls; all 20 000 rows stay fast because only the visible ones are drawn). The panel has its own **Download CSV** and **Clear Log**, which do exactly what the buttons of the Stream Diagnostics card do; the **Log** button in the toolbar hides the panel.
 
 ### Configuration `/etc/abrcam/config.json`
 
@@ -77,12 +77,12 @@ GOP 30); `daemon/config_single720.json` is the single-bitrate baseline used in T
 | `jpeg_decoder` | `sw` (default): CPU `jpegdec`; `hw`: V4L2 `v4l2jpegdec`, which stalled the pipeline every 10-30 min on our board (T40) |
 | `stall_timeout_s` | restart when a pipeline stage delivers no buffer for this long (default 5, week 7) |
 | `camera_controls` | V4L2 controls applied at every start, e.g. `{"exposure_dynamic_framerate": 0}` |
-| `content_aware` | content-aware bitrate (week 7), see below. `{"enabled": true, "adapt": ["720p"], "min_ratio": 0.4, "quiet_pct": 0.3, "busy_pct": 3.0, "hold_s": 3.0}` |
+| `content_aware` | content-aware bitrate (week 7), see below. `{"enabled": true, "adapt": ["720p", "540p", "360p"], "min_ratio": {"720p": 0.4, "540p": 0.4, "360p": 0.65}, "quiet_pct": 0.3, "busy_pct": 3.0, "hold_s": 3.0}` |
 | `video_device`, `audio_device` | `auto` or an explicit device (`/dev/video0`, `plughw:CARD=...`) |
 
 ### Content-aware bitrate (week 7)
 
-A quiet scene needs fewer bits than a busy one for the same picture. With `"content_aware": {"enabled": true}` (on in `daemon/config.json`, off in `config_single720.json`, which is the single-bitrate baseline; `install.sh` does not overwrite an existing `/etc/abrcam/config.json`) the daemon taps the decoded video (10 frames/s, 160x90 gray), computes the share of pixels that changed (`activity_pct`) and sets the target bitrate of the 720p encoder between `min_ratio` x its configured rate (2500 -> 1000 kbit/s) and the full rate: up at once, down only after `hold_s` seconds of calm and in steps of 20 %. No motion data for 3 s means full bitrate. `quiet_pct` / `busy_pct` are the activity at which the rate is lowest / full: read `activity_pct` in `GET /api/health` (`content_aware` block) with the scene still and with somebody moving, and set them for your room (a flickering light or a busy background raises the quiet level; the controller then simply stays near the full rate). Only 720p adapts by default because only 720p was measured. The playlist keeps the declared `BANDWIDTH`, so the player's ABR is unchanged. The change uses only the encoder control `video_bitrate`: sending the GOP controls too inserts an extra keyframe and `hlssink2` then cuts a 0.03 s segment (measured, see `docs/final_report.md` Section 4.4).
+A quiet scene needs fewer bits than a busy one for the same picture. With `"content_aware": {"enabled": true}` (on in `daemon/config.json`, off in `config_single720.json`, which is the single-bitrate baseline; `install.sh` does not overwrite an existing `/etc/abrcam/config.json`) the daemon taps the decoded video (10 frames/s, 160x90 gray), computes the share of pixels that changed (`activity_pct`) and sets the target bitrate of every encoder in `adapt` between its floor (`min_ratio` x its configured rate: 720p 2500 -> 1000, 540p 1200 -> 480, 360p 400 -> 250 kbit/s) and its configured rate: up at once, down only after `hold_s` seconds of calm and in steps of a third of the range per second. No motion data for 3 s means full bitrate. `quiet_pct` / `busy_pct` are the activity at which the rate is lowest / full: read `activity_pct` in `GET /api/health` (`content_aware` block) with the scene still and with somebody moving, and set them for your room (a flickering light or a busy background raises the quiet level; the controller then simply stays near the full rate). The floors come from measured quality curves of a quiet and a busy scene for each rendition (`tools/content_probe.py`, `docs/final_report.md` Section 4.5); `min_ratio` is a number for all or a dict per rendition. The playlist keeps the declared `BANDWIDTH`, so the player's ABR is unchanged. The change uses only the encoder control `video_bitrate`: sending the GOP controls too inserts an extra keyframe and `hlssink2` then cuts a 0.03 s segment (measured, see `docs/final_report.md` Section 4.4).
 
 ### REST API (through Nginx at `/api/`, same login)
 
@@ -110,6 +110,9 @@ A quiet scene needs fewer bits than a busy one for the same picture. With `"cont
 | Segment rate per rendition | `scripts/seg_rates.sh 60 > seg_rates.csv` | Pi |
 | One-hour soak | `scripts/soak_log.sh out.csv 3600`, then `python3 tools/stability_report.py out.csv` | Pi |
 | Stall causes | `python3 tools/stall_summary.py /dev/shm/abrcam_stalls.jsonl` | Pi |
+| FFmpeg against GStreamer on the same job (CPU, memory, frame rate, segments) | `sudo python3 tools/bench_pipeline.py --sequence ffmpeg-4a,gstreamer,ffmpeg-1a,gstreamer --duration 150 --out DIR` (stops and restarts the daemon service) | Pi, camera |
+| Supply voltage and throttling | `abrcam-powerlog.service` writes `/var/log/abrcam/power_log.csv`; `python3 tools/power_summary.py` | Pi |
+| Content-aware bitrate curves per rendition | `python3 tools/content_probe.py cap.mkv --out DIR --size 960x540 --tag 540p --rates 300,500,700,900,1200` | Pi, a camera recording |
 | Viewers, A/V sync, frames, quality | `tools/viewer_load.py`, `av_sync.py`, `frame_stats.py`, `quality_eval.py` | see `docs/week4_runbook.md` |
 
 Step-by-step board plans: `docs/week4_runbook.md`, `docs/week6_runbook.md`, final checks `docs/final_checklist.md`. Demo script: `docs/DEMO.md`.
@@ -138,9 +141,9 @@ Recovery layers: GstBus error or EOS and a silent stage (5 s) or a playlist olde
 ## Repository layout
 
     daemon/    abrcam_daemon.py (GStreamer pipeline, REST API, watchdog, flow monitor), config.json, config_single720.json
-    web/       index.html, app.js, styles.css, hybrid_abr.js (ABR controller), vendor/hls.min.js (offline)
+    web/       index.html, app.js, styles.css, hybrid_abr.js (ABR controller), logview.js (live session log), vendor/hls.min.js (offline)
     nginx/ systemd/ scripts/   deployment (install.sh, setup_tls_auth.sh), measurement scripts (tc_steps, seg_rates, soak_log, monitor ...)
-    tools/     analysis: abr_run_summary, stability_report, stall_summary, av_sync, frame_stats, quality_eval, viewer_load
+    tools/     analysis: abr_run_summary, stability_report, stall_summary, av_sync, frame_stats, quality_eval, viewer_load, bench_pipeline (FFmpeg vs GStreamer), power_log / power_summary, content_probe
     models/    UML (PlantUML), SystemC v3/v4, Python ABR models and figure scripts; see models/README.md
     tests/ e2e/ data/ results/ docs/
 
