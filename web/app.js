@@ -5,6 +5,9 @@
   const sync = parseInt(q.get('sync') || '3', 10);
   // Default to custom Hybrid ABR in Week 5 (?abr=default switches back to hls.js built-in ABR)
   let abrMode = q.get('abr') === 'default' ? 'default' : 'custom';
+  // Experimental (19/12/2026): ?abr=q uses the tabular Q-policy of q_policy.js instead of the Hybrid rules (HybridCore)
+  const useQ = q.get('abr') === 'q' && typeof Q_POLICY !== 'undefined';
+  const useMLP = q.get('abr') === 'mlp' && typeof MLP_POLICY !== 'undefined';   // tiny-MLP RL policy (mlp_policy.js)
   let abrPreset = q.get('preset') || 'balanced';
   let capSize = q.get('cap') === '1';
   // Week 6: live catch-up. After a stall hls.js plays up to this rate until latency is back at
@@ -25,7 +28,9 @@
   const presetSel = document.getElementById('preset');
   const osdBtn = document.getElementById('osd-btn');
 
+  const MAX_LOG_ROWS = 20000;   // about 5.5 h at 1 row/s; a tab left open for days must not grow without limit
   const log = [];
+  window.abrLog = log;          // the same array, for e2e/run_e2e.py and for debugging in the console
   let lastFragKbps = 0, stalls = 0, switches = 0;
   let hls = null, t0 = Date.now(), status = 'connecting…';
   let lastFragAt = Date.now(), reconnects = 0, rcTimer = null;
@@ -79,7 +84,8 @@
         preset: abrPreset,
         rememberBw: true,
         capToPlayerSize: capSize,
-        postAppendBuffer: true
+        postAppendBuffer: true,
+        coreFactory: useQ ? (bws) => new HybridAbr.QCore(bws, Q_POLICY) : (useMLP ? (bws) => new HybridAbr.MLPCore(bws, MLP_POLICY) : null)
       });
     }
     hls = new Hls(cfg);
@@ -100,7 +106,7 @@
       mk('Auto', -1);
       hls.levels.forEach((l, i) => mk((l.height || '?') + 'p', i));
       paintLevels();
-      v.play().catch(() => {});
+      v.play().catch(() => { console.warn('autoplay blocked: press play'); });
     });
 
     hls.on(Hls.Events.LEVEL_SWITCHED, () => { switches++; paintLevels(); });
@@ -139,9 +145,10 @@
       latency_s: (hls.latency || 0).toFixed(2),
       dropped: pq.droppedVideoFrames || 0,
       stalls, switches,
-      mode: hls.autoLevelEnabled ? (customOk ? 'custom' : 'auto') : 'manual'
+      mode: hls.autoLevelEnabled ? (customOk ? (useQ ? 'q' : (useMLP ? 'mlp' : 'custom')) : 'auto') : 'manual'
     };
     log.push(row);
+    if (log.length > MAX_LOG_ROWS) log.splice(0, log.length - MAX_LOG_ROWS);
 
     document.getElementById('st-res').textContent = `${row.level} (${row.decoded})`;
     document.getElementById('st-bw').textContent = `${row.est_kbps} kb/s`;
@@ -151,7 +158,8 @@
     document.getElementById('stats').innerHTML =
       `level <b>${row.level}</b> (${row.level_kbps} kb/s) · est <b>${row.est_kbps}</b> kb/s · seg <b>${row.frag_kbps}</b> kb/s<br>` +
       `buf <b>${row.buffer_s}</b> s · lat <b>${row.latency_s}</b> s · drop ${row.dropped} · stalls ${stalls} · sw ${switches} · ${row.mode}` +
-      (reconnects ? ` · reloads ${reconnects}` : '');
+      (reconnects ? ` · reloads ${reconnects}` : '') +
+      (v.paused ? ' · <b>PAUSED: press play</b>' : '') + (v.muted ? ' · muted (speaker icon)' : '');
     document.getElementById('count').textContent = log.length + ' rows';
   }, 1000);
 
@@ -167,6 +175,7 @@
       document.getElementById('t-viewers').textContent = d.viewers != null ? d.viewers : '-';
       backendBadge.textContent = (d.backend || 'GStreamer') + (d.mock ? ' (mock)' : '');
       osdEnabled = !!d.osd_enabled;
+      osdBtn.style.display = d.osd_available === false ? 'none' : '';   // no overlay in the real-camera pipeline
       osdBtn.classList.toggle('on', osdEnabled);
       osdBtn.textContent = 'OSD: ' + (osdEnabled ? 'ON' : 'OFF');
     } catch (_) {

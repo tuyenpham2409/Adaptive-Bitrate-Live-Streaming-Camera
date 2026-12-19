@@ -8,7 +8,7 @@ set -euo pipefail
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
 RUN_USER=${SUDO_USER:-$(logname 2>/dev/null || echo pi)}
 AUTH_USER=${1:-admin}
-AUTH_PASS=${2:-abrcam2026}
+AUTH_PASS=${2:-}          # empty: setup_tls_auth.sh generates a random password and prints it
 
 echo "== 1. Installing system packages (GStreamer, Nginx, V4L2, Avahi) =="
 apt-get update -qq
@@ -40,5 +40,5 @@ systemctl enable --now abrcam-daemon.service
 
 echo ""
 echo "ABR-Cam Pro installed!"
-echo "  Open: https://abr-cam.local/  (user: ${AUTH_USER})"
+echo "  Open: https://abr-cam.local/  (user: ${AUTH_USER}; password: the one you gave, or the one printed in step 3)"
 echo "  Logs: journalctl -u abrcam-daemon -f"

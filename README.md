@@ -47,7 +47,7 @@ a USB microphone or the webcam's own. Device names are discovered automatically.
 `install.sh` installs the GStreamer / V4L2 / Nginx packages, copies `daemon/config.json` to `/etc/abrcam/config.json`
 (an existing file is kept), copies `web/` to `/var/www/abrcam`, creates a self-signed certificate and the Basic-Auth
 user, and enables `abrcam-daemon.service` for the user who ran `sudo` (it points at the checkout, so keep the folder).
-Without arguments the web login is `admin` / `abrcam2026`: **always pass your own password**.
+Without a password argument `install.sh` generates a random one and prints it once (step 3 of its output): write it down. The repo is public, so it has no default password. To change it later: `sudo ./scripts/setup_tls_auth.sh admin 'new-password'`.
 Then open `https://abr-cam.local/` (or the Pi's IP) and accept the certificate warning. The stream starts at boot, with no login on the Pi.
 
 ### Player URL options
@@ -55,6 +55,7 @@ Then open `https://abr-cam.local/` (or the Pi's IP) and accept the certificate w
 | Option | Meaning |
 |---|---|
 | `?abr=default` | hls.js built-in ABR instead of the Hybrid controller (default `custom`) |
+| `?abr=q` | experimental: tabular Q-learning policy (`web/q_policy.js`, trained in `models/abr_ml_bench.py`) instead of the Hybrid rules; falls back to Hybrid if the ladder differs from the training ladder by more than 15 % |
 | `&preset=low_latency\|balanced\|quality` | Hybrid presets (default `balanced`, `buf_up` = 1.1 s) |
 | `&sync=3` | live sync of 3 segments (about 3.2 s latency); 2 stalls in our tests |
 | `&catchup=1` | disable live catch-up (default plays up to 1.1x after a stall) |
@@ -76,12 +77,17 @@ GOP 30); `daemon/config_single720.json` is the single-bitrate baseline used in T
 | `jpeg_decoder` | `sw` (default): CPU `jpegdec`; `hw`: V4L2 `v4l2jpegdec`, which stalled the pipeline every 10-30 min on our board (T40) |
 | `stall_timeout_s` | restart when a pipeline stage delivers no buffer for this long (default 5, week 7) |
 | `camera_controls` | V4L2 controls applied at every start, e.g. `{"exposure_dynamic_framerate": 0}` |
+| `content_aware` | content-aware bitrate (week 7), see below. `{"enabled": true, "adapt": ["720p"], "min_ratio": 0.4, "quiet_pct": 0.3, "busy_pct": 3.0, "hold_s": 3.0}` |
 | `video_device`, `audio_device` | `auto` or an explicit device (`/dev/video0`, `plughw:CARD=...`) |
+
+### Content-aware bitrate (week 7)
+
+A quiet scene needs fewer bits than a busy one for the same picture. With `"content_aware": {"enabled": true}` (on in `daemon/config.json`, off in `config_single720.json`, which is the single-bitrate baseline; `install.sh` does not overwrite an existing `/etc/abrcam/config.json`) the daemon taps the decoded video (10 frames/s, 160x90 gray), computes the share of pixels that changed (`activity_pct`) and sets the target bitrate of the 720p encoder between `min_ratio` x its configured rate (2500 -> 1000 kbit/s) and the full rate: up at once, down only after `hold_s` seconds of calm and in steps of 20 %. No motion data for 3 s means full bitrate. `quiet_pct` / `busy_pct` are the activity at which the rate is lowest / full: read `activity_pct` in `GET /api/health` (`content_aware` block) with the scene still and with somebody moving, and set them for your room (a flickering light or a busy background raises the quiet level; the controller then simply stays near the full rate). Only 720p adapts by default because only 720p was measured. The playlist keeps the declared `BANDWIDTH`, so the player's ABR is unchanged. The change uses only the encoder control `video_bitrate`: sending the GOP controls too inserts an extra keyframe and `hlssink2` then cuts a 0.03 s segment (measured, see `docs/final_report.md` Section 4.4).
 
 ### REST API (through Nginx at `/api/`, same login)
 
-`GET /api/health`, `GET /api/telemetry` (CPU, temperature, throttling, RSS, RAM disk, viewers, restarts, stalls, per-stage flow),
-`GET/POST /api/camera/controls` (allow-listed V4L2 controls), `POST /api/osd`, `GET /api/snapshot` (JPEG taken before the decoder, no CPU), `POST /api/restart`.
+`POST` bodies must be JSON with `Content-Type: application/json` and, when the browser sends an `Origin`, it must match the host (a cross-site form cannot restart the pipeline). `GET /api/health`, `GET /api/telemetry` (CPU, temperature, throttling, RSS, RAM disk, viewers, restarts, stalls, per-stage flow),
+`GET/POST /api/camera/controls` (allow-listed V4L2 controls), `POST /api/osd` (clock overlay: only in the `--mock` pipeline; the real-camera pipeline has none and answers `ok: false`), `GET /api/snapshot` (JPEG taken before the decoder, no CPU), `POST /api/restart`.
 
 ## Develop on a laptop (no Pi)
 

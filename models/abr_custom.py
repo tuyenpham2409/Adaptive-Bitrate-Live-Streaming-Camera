@@ -17,7 +17,7 @@ Hybrid controller (one decision per downloaded segment, ~1 s):
             segments, the buffer is at least buf_up and the last down-switch is older than hold s
   no fragment abandon (a segment is 1 s, aborting it wastes the data already received)
 
-The same logic is ported to web/index.html (abr=custom); tests/test_abr_port.js checks that both
+The same logic is ported to web/hybrid_abr.js (HybridCore, loaded by the page; ?abr=custom); tests/test_abr_port.js checks that both
 implementations give the same decisions.
 
 Usage: python3 abr_custom.py [--data DIR] [--out DIR]

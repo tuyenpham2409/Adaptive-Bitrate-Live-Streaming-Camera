@@ -20,7 +20,7 @@ with sync_playwright() as p:
     t0 = time.time()
     for k in RATES[1:]:
         rate(k); time.sleep(step)
-    rows = pg.evaluate("log"); rate(100000)
+    rows = pg.evaluate("window.abrLog"); rate(100000)   # app.js exposes its log as window.abrLog (week 7)
     cols = list(rows[0].keys())
     open(out, "w").write("\n".join([",".join(cols)] + [",".join(str(r[c]) for c in cols) for r in rows]))
     print(mode, "rows", len(rows), "errors:", errs[:5])

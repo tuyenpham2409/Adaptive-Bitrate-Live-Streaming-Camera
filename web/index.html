@@ -31,6 +31,7 @@
           <select id="preset" title="ABR Profile">
             <option value="balanced">ABR: Balanced</option>
             <option value="low_latency">ABR: Low Latency</option>
+            <option value="responsive">ABR: Responsive (fast up-switch)</option>
             <option value="quality">ABR: High Quality</option>
             <option value="hlsjs_default">ABR: hls.js Default</option>
           </select>
@@ -68,6 +69,8 @@
   <!-- Vendored locally: works 100% offline / LAN-only with zero CDN dependency -->
   <script src="vendor/hls.min.js"></script>
   <script src="hybrid_abr.js"></script>
+  <script src="q_policy.js"></script>
+  <script src="mlp_policy.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

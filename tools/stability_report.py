@@ -8,12 +8,15 @@ Reads the CSV written by scripts/monitor.sh (week-3 files with 5 columns work to
 Verdict rules (printed with the numbers so that they can be questioned):
   leak suspected  slope of free RAM or FFmpeg RSS is significant (95 % interval excludes 0) AND the
                   extrapolated change over 24 h exceeds 10 % of total RAM (4 GB) / 100 MB for RSS
+                  With restarts in the log (a 'restarts' counter that changes) memory is judged only inside
+                  restart-free stretches of at least 30 min; the step at each restart is printed, not counted as a leak
+                  (week 7: T32 had RSS +3-4 MB per restart and was wrongly reported as "231 MB/day").
   throttling      any non-zero 'throttled' flag (bit 0 under-voltage now, bit 16 under-voltage has
                   occurred, bit 2 throttled, bit 18 throttling has occurred, bit 3 soft temperature limit)
 
 Usage: python3 stability_report.py monitor.csv [--md out.md]
 """
-import argparse, sys
+import argparse
 import numpy as np
 import pandas as pd
 
@@ -75,13 +78,42 @@ def main():
     verdict = []
     long_enough = dur >= 1800          # a trend from a shorter run cannot be extrapolated to 24 h
     if not long_enough: P("note: run shorter than 30 min -> slopes are printed but no leak verdict is given")
+    # restart-free stretches: the memory of a process starts again at a restart, so a trend must not cross one
+    segs = [(0, len(d))]
+    if "restarts" in d and d["restarts"].notna().any():
+        rs = d["restarts"].ffill().fillna(0).astype(int).to_numpy()
+        cuts = [0] + [i for i in range(1, len(rs)) if rs[i] != rs[i - 1]] + [len(rs)]
+        segs = list(zip(cuts[:-1], cuts[1:]))
+    multi = len(segs) > 1
+    long_segs = [(i, j) for i, j in segs if t[j - 1] - t[i] >= 1800]
+    if multi:
+        P("restart-free stretches: " + ", ".join("%.0f min" % ((t[j - 1] - t[i]) / 60) for i, j in segs)
+          + ("; memory verdict only from stretches of 30 min or more" if long_segs else "; none reaches 30 min: no memory verdict"))
     m = d["mem_avail_mb"].to_numpy(float); b, h = slope(th, m)
     P("free RAM: start %.0f MB, end %.0f MB, min %.0f MB; slope %+.1f MB/h (95%% +-%.1f)" % (m[0], m[-1], np.nanmin(m), b, h))
-    if long_enough and not np.isnan(b) and abs(b) > h and b < 0 and -b * 24 > 0.10 * a.ram_mb: verdict.append("free RAM falls %.0f MB/day" % (-b * 24))
+    if not multi:
+        if long_enough and not np.isnan(b) and abs(b) > h and b < 0 and -b * 24 > 0.10 * a.ram_mb: verdict.append("free RAM falls %.0f MB/day" % (-b * 24))
+    else:
+        for i, j in long_segs:
+            bs, hs = slope(th[i:j], m[i:j])
+            if not np.isnan(bs) and abs(bs) > hs and bs < 0 and -bs * 24 > 0.10 * a.ram_mb: verdict.append("free RAM falls %.0f MB/day (stretch of %.0f min)" % (-bs * 24, (t[j - 1] - t[i]) / 60))
     if "ffmpeg_rss_mb" in d and d["ffmpeg_rss_mb"].notna().sum() > 10:
         r = d["ffmpeg_rss_mb"].to_numpy(float); b2, h2 = slope(th, r)
         P("FFmpeg RSS: start %.0f MB, end %.0f MB; slope %+.1f MB/h (95%% +-%.1f)" % (r[~np.isnan(r)][0], r[~np.isnan(r)][-1], b2, h2))
-        if long_enough and abs(b2) > h2 and b2 > 0 and b2 * 24 > 100: verdict.append("FFmpeg RSS grows %.0f MB/day" % (b2 * 24))
+        if not multi:
+            if long_enough and abs(b2) > h2 and b2 > 0 and b2 * 24 > 100: verdict.append("FFmpeg RSS grows %.0f MB/day" % (b2 * 24))
+        else:
+            # medians a few samples away from the cut: the sample at the restart itself still shows the old process
+            steps = [float(np.nanmedian(r[j + 3:j + 8]) - np.nanmedian(r[max(0, j - 5):j])) for (_, j) in segs[:-1] if j + 8 <= len(r)]
+            steps = [x for x in steps if not np.isnan(x)]
+            if steps: P("RSS step at a restart: median %+.1f MB (%d restarts)" % (np.median(steps), len(steps)))
+            for i, j in segs:
+                if t[j - 1] - t[i] >= 600:
+                    bs, hs = slope(th[i:j], r[i:j])
+                    P("  RSS inside the %.0f min stretch from sample %d: slope %+.1f MB/h (95%% +-%.1f)" % ((t[j - 1] - t[i]) / 60, i, bs, hs))
+            for i, j in long_segs:
+                bs, hs = slope(th[i:j], r[i:j])
+                if abs(bs) > hs and bs > 0 and bs * 24 > 100: verdict.append("FFmpeg RSS grows %.0f MB/day (stretch of %.0f min)" % (bs * 24, (t[j - 1] - t[i]) / 60))
     if "shm_used_mb" in d and d["shm_used_mb"].notna().sum() > 10:
         s = d["shm_used_mb"].dropna()
         P("HLS RAM disk: min %.0f, max %.0f MB (flat = old segments are deleted)" % (s.min(), s.max()))

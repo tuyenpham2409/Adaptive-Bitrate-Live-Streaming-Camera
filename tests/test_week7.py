@@ -3,8 +3,11 @@
 
 Run:  python3 tests/test_week7.py
 """
+import http.client
 import json
 import os
+import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -96,6 +99,201 @@ class TestJpegDecoderOption(unittest.TestCase):
         self.assertEqual(cam.status_dict()["jpeg_decoder"], "sw")
         self.assertIn("v4l2convert", s)                                         # scaling and encoding stay in hardware
 
+
+class TestOsdAvailability(unittest.TestCase):
+    """The real-camera pipeline has no clock overlay: the API must say so instead of pretending to toggle it."""
+
+    def test_toggle_without_overlay_reports_false_and_changes_nothing(self):
+        with open(os.path.join(ROOT, "daemon", "config.json")) as f:
+            cfg = json.load(f)
+        cfg["hls_dir"] = tempfile.mkdtemp(prefix="abrcam_w7o_")
+        cam = dm.AbrCamPipeline(cfg, mock=True)
+        cam.osd_el = None
+        self.assertFalse(cam.set_osd(True))
+        st = cam.status_dict()
+        self.assertFalse(st["osd_available"])
+        self.assertFalse(st["osd_enabled"])
+
+
+
+class TestApiHardening(unittest.TestCase):
+    """Found by testing the API with a mock daemon (19/12): a cross-site text/plain POST restarted the pipeline, a
+    non-numeric value or a bad Content-Length dropped the connection, and a sibling folder of the HLS dir could be read."""
+    PORT = 18097
+
+    @classmethod
+    def setUpClass(cls):
+        base = tempfile.mkdtemp(prefix="abrcam_w7api_")
+        os.makedirs(os.path.join(base, "h")); os.makedirs(os.path.join(base, "h_evil"))
+        with open(os.path.join(base, "h_evil", "secret.txt"), "w") as f:
+            f.write("TOP SECRET")
+        cls.proc = subprocess.Popen(
+            [sys.executable, os.path.join(ROOT, "daemon", "abrcam_daemon.py"), "--mock", "--hls-dir", os.path.join(base, "h"),
+             "--serve-web", os.path.join(ROOT, "web"), "--host", "127.0.0.1", "--port", str(cls.PORT)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        end = time.time() + 20
+        while time.time() < end:
+            try:
+                if cls.call("GET", "/api/health")[0] == 200:
+                    return
+            except OSError:
+                pass
+            time.sleep(0.3)
+        raise RuntimeError("mock daemon did not start")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        try:
+            cls.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            cls.proc.kill()
+
+    @classmethod
+    def call(cls, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", cls.PORT, timeout=5)
+        c.putrequest(method, path, skip_accept_encoding=True)        # path is sent as given, no normalisation
+        data = body.encode() if isinstance(body, str) else body
+        for k, v in (headers or {}).items():
+            c.putheader(k, v)
+        if data is not None:
+            c.putheader("Content-Length", str(len(data)))
+        c.endheaders(data)
+        r = c.getresponse()
+        out = (r.status, {k.lower(): v for k, v in r.getheaders()}, r.read())
+        c.close()
+        return out
+
+    def restarts(self):
+        return json.loads(self.call("GET", "/api/health")[2])["restarts"]
+
+    def test_text_plain_post_is_refused_and_does_nothing(self):
+        before = self.restarts()
+        st, _, _ = self.call("POST", "/api/restart", '{}', {"Content-Type": "text/plain"})
+        self.assertEqual(st, 415)
+        time.sleep(1.5)
+        self.assertEqual(self.restarts(), before)
+
+    def test_cross_origin_json_post_is_refused(self):
+        before = self.restarts()
+        st, _, _ = self.call("POST", "/api/restart", '{}', {"Content-Type": "application/json", "Origin": "https://evil.example"})
+        self.assertEqual(st, 403)
+        time.sleep(1.5)
+        self.assertEqual(self.restarts(), before)
+
+    def test_same_origin_json_post_works(self):
+        st, _, body = self.call("POST", "/api/osd", '{"enabled": false}',
+                                {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.PORT}", "Host": f"127.0.0.1:{self.PORT}"})
+        self.assertEqual(st, 200)
+        self.assertIn("osd_enabled", json.loads(body))
+
+    def test_bad_input_gets_a_clean_400_not_a_dropped_connection(self):
+        j = {"Content-Type": "application/json"}
+        self.assertEqual(self.call("POST", "/api/camera/controls", '{"name":"brightness","value":"abc"}', j)[0], 400)
+        self.assertEqual(self.call("POST", "/api/osd", "[1, 2]", j)[0], 400)
+        self.assertEqual(self.call("POST", "/api/osd", "{not json", j)[0], 400)
+        sock = socket.create_connection(("127.0.0.1", self.PORT), timeout=5)
+        sock.sendall(b"POST /api/osd HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: abc\r\n\r\n{}")
+        self.assertIn(b" 400 ", sock.recv(200).split(b"\r\n")[0])
+        sock.close()
+        self.assertEqual(self.call("GET", "/api/health")[0], 200)                # still alive
+
+    def test_sibling_folder_of_the_hls_dir_cannot_be_read(self):
+        st, _, body = self.call("GET", "/hls/../h_evil/secret.txt")
+        self.assertEqual(st, 403)
+        self.assertNotIn(b"TOP SECRET", body)
+
+    def test_no_cors_grant_on_the_api(self):
+        st, h, _ = self.call("GET", "/api/health")
+        self.assertNotIn("access-control-allow-origin", h)
+        st, h, _ = self.call("OPTIONS", "/api/restart", None, {"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+        self.assertEqual(st, 204)
+        self.assertNotIn("access-control-allow-origin", h)
+
+
+class TestTelemetryCache(unittest.TestCase):
+    def test_callers_within_the_interval_share_one_measurement(self):
+        s = dm.TelemetrySampler(tempfile.mkdtemp(prefix="abrcam_w7t_"))
+        calls = []
+        real = s._measure
+        s._measure = lambda: (calls.append(1), real())[1]
+        a = s.sample({"mark": 1})
+        b = s.sample({"mark": 2})                                      # a second viewer 'at the same time'
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((a["mark"], b["mark"]), (1, 2))                # status part is always fresh
+        self.assertEqual(a["cpu_pct"], b["cpu_pct"])
+        s._cache_ts -= dm.TelemetrySampler.MIN_INTERVAL_S + 0.1
+        s.sample({})
+        self.assertEqual(len(calls), 2)
+
+
+class TestSnapshotAge(unittest.TestCase):
+    def test_a_picture_older_than_5_s_is_not_served(self):
+        with open(os.path.join(ROOT, "daemon", "config.json")) as f:
+            cfg = json.load(f)
+        cfg["hls_dir"] = tempfile.mkdtemp(prefix="abrcam_w7s_")
+        cam = dm.AbrCamPipeline(cfg, mock=True)
+        cam._last_jpeg, cam._last_jpeg_ts = b"jpeg", time.monotonic()
+        self.assertEqual(cam.get_snapshot(), b"jpeg")
+        cam._last_jpeg_ts = time.monotonic() - 10
+        self.assertIsNone(cam.get_snapshot())
+
+
+class TestConfigKeys(unittest.TestCase):
+    def test_every_key_of_the_reference_configs_is_read_by_the_daemon(self):
+        src = open(os.path.join(ROOT, "daemon", "abrcam_daemon.py"), encoding="utf-8").read()
+        for name in ("config.json", "config_single720.json"):
+            with open(os.path.join(ROOT, "daemon", name)) as f:
+                for key in json.load(f):
+                    self.assertTrue(f'"{key}"' in src or f"'{key}'" in src, f"{name}: key '{key}' is never read (dead setting)")
+
+
+try:
+    import numpy, pandas  # noqa: F401  (stability_report.py runs on the laptop; the Pi has neither)
+    HAVE_PANDAS = True
+except ImportError:
+    HAVE_PANDAS = False
+
+
+@unittest.skipUnless(HAVE_PANDAS, "needs numpy and pandas (laptop tool)")
+class TestStabilityReportRestarts(unittest.TestCase):
+    """T32 had RSS +3-4 MB at each of 3 restarts and the old report called it a leak of 231 MB/day."""
+
+    def report(self, rows):
+        path = os.path.join(tempfile.mkdtemp(prefix="abrcam_w7r_"), "log.csv")
+        with open(path, "w") as f:
+            f.write("time,ffmpeg_cpu_pct_of_one_core,temp_c,throttled,mem_avail_mb,ffmpeg_rss_mb,shm_used_mb,nginx_conn,restarts,playlist_age_s\n")
+            for t, rss, rst in rows:
+                f.write(f"{10 + t // 3600:02d}:{t % 3600 // 60:02d}:{t % 60:02d},90,38,0x0,3300,{rss},6,1,{rst},0.5\n")
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "stability_report.py"), path], capture_output=True, text=True)
+        return out.stdout
+
+    def test_steps_at_restarts_are_not_a_leak(self):
+        rows, rss, rst = [], 80, 0
+        for t in range(0, 6000, 2):                                    # 100 min, 2 s samples
+            if t and t % 1500 == 0:
+                rst, rss = rst + 1, rss + 4                              # a restart every 25 min: RSS +4 MB, flat in between
+            rows.append((t, rss, rst))
+        out = self.report(rows)
+        self.assertNotIn("grows", out)
+        self.assertIn("no memory verdict", out)
+        self.assertIn("3 FFmpeg restart", out)
+
+    def test_a_real_leak_inside_a_long_stretch_is_still_found(self):
+        rows = [(t, 80 + 60 * t / 3600, 0) for t in range(0, 3600, 2)]   # one hour, +60 MB/h, no restart
+        self.assertIn("grows", self.report(rows))
+
+    def test_a_leak_in_a_long_stretch_between_restarts_is_found(self):
+        rows = [(t, 80 + (60 * t / 3600 if t < 2400 else 4), 0 if t < 2400 else 1) for t in range(0, 4800, 2)]
+        self.assertIn("grows", self.report(rows))
+
+
+class TestSystemdUnit(unittest.TestCase):
+    def test_unit_keeps_the_watchdog_and_the_hardening(self):
+        text = open(os.path.join(ROOT, "systemd", "abrcam-daemon.service"), encoding="utf-8").read()
+        for line in ("Type=notify", "WatchdogSec=15", "Restart=always", "NoNewPrivileges=yes", "ProtectSystem=full",
+                     "ProtectHome=read-only", "PrivateTmp=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK"):
+            self.assertIn(line + "\n", text, f"{line} missing from systemd/abrcam-daemon.service")
 
 class TestKernelTail(unittest.TestCase):
     def test_dmesg_fallback_keeps_only_recent_lines(self):
@@ -223,6 +421,15 @@ class TestDaemonStallRecovery(unittest.TestCase):
                 self.assertIn(json.loads(f.readline())["first_silent_stage"], self.cam.flow.points)
         finally:
             stop.set()
+
+    def test_two_restarts_at_once_restart_only_once(self):
+        self.assertTrue(self.wait_flow())
+        import threading
+        ts = [threading.Thread(target=self.cam.restart, args=("race",)) for _ in range(2)]   # bus error and watchdog together
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(self.cam.restarts, 1)
+        self.assertTrue(self.wait_flow())
 
     def test_start_up_grace_period_hides_slow_encoders(self):
         self.cam.started_at = time.time()                          # just (re)started
