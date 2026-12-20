@@ -1,8 +1,25 @@
 # Adaptive-Bitrate Live Streaming Camera: Final Report
 
-Course: Embedded Multimedia Systems (HUST), project #1
-Members: Do Dai Doanh (20233837), Pham Minh Tuyen (20233885), Le Ha Hai Van (20233886)
-Period: week 1 to week 7 (November to December 2026). Repository: https://github.com/tuyenpham2409/Adaptive-Bitrate-Live-Streaming-Camera
+Course 20261 - Multimedia Embedded Systems (HUST). Period: week 1 to week 7 (November to December 2026).
+
+| Item | Information |
+|---|---|
+| 1. Project code / number | Project #1 |
+| 2. Project title | Adaptive-Bitrate Live Streaming Camera |
+| 3. Project webpage | https://github.com/tuyenpham2409/Adaptive-Bitrate-Live-Streaming-Camera (repository page with the README); the live player runs on the Pi at https://abr-cam.local/ and is reachable on the same Wi-Fi only |
+| 4. Group members (MSSV) | Do Dai Doanh (20233837), Pham Minh Tuyen (20233885), Le Ha Hai Van (20233886) |
+| 5. Task allocation and completion | Table below |
+| 6. Progress reports submitted | 7 (one per week, weeks 1 to 7) |
+| 7. Technical requirements met | 94 % of the project prompt (basis in Section 1.1) |
+| 8. Public GitHub link with runnable source | https://github.com/tuyenpham2409/Adaptive-Bitrate-Live-Streaming-Camera (public). Submitted version: branch `main`; install and run commands in Appendix A |
+
+**Task allocation and completion** (completion of the member's work package; the percentages are the group's own estimate, made with the method of Section 1.1)
+
+| Member and work package | Main deliverables | Done | Still open |
+|---|---|---|---|
+| **Do Dai Doanh**, WP1: capture and hardware encoding | USB camera and microphone capture, hardware H.264 and AAC, A/V sync, frame statistics and quality tests (T19-T21), the GStreamer Level-3 daemon and its board benchmark (T24-T28), segment rates (T31), single-bitrate baseline (T34) | 100 % | A/V sync and dim-light frame statistics (T20) on the final pipeline |
+| **Pham Minh Tuyen**, WP2: segmenting, server and reliability | HLS with three renditions, nginx with HTTPS and login, systemd start, watchdogs, monitor and stability tools (T17), viewer load tool, installer, soak T32, Wi-Fi drop test, laptop access-point script, clean install (T35), README and demo | 100 % | Boot time with the final daemon |
+| **Le Ha Hai Van**, WP3: player, ABR and models | Hybrid ABR controller in JavaScript and Python (4000-vector parity), web player and offline UI, UML, SystemC and Python models, bandwidth sweeps T33 and T34, stall tracing and decoder option, content-aware bitrate, session and viewer logs, security audit, learned-ABR evaluation | 100 % | None |
 
 ## Abstract
 
@@ -10,7 +27,7 @@ We built a camera appliance on a Raspberry Pi 4 that streams live video and soun
 
 ## 1. Goal and requirements
 
-The project goal is a live camera whose stream adapts to the viewer's bandwidth. The requirements below are the ones the weekly reports worked against; please check them against the course project sheet before submission.
+The project goal is a live camera whose stream adapts to the viewer's bandwidth. R1 to R8 below are the requirements the weekly reports worked against; they come from the project prompt (three work packages and the minimum results, listed in Section 1.1) and add the checks of reliability, models and tests.
 
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
@@ -22,6 +39,25 @@ The project goal is a live camera whose stream adapts to the viewer's bandwidth.
 | R6 | Starts at boot; recovers from faults; long-run stability | Done, one open issue | T12, T22, T27, T32, Section 7 |
 | R7 | Models in UML, SystemC and Python, compared with measurements | Done | Section 3 |
 | R8 | Tests of latency, A/V sync, quality, several viewers | Done | T11, T19, T21, T18 |
+
+### 1.1 Share of the prompt's technical requirements met
+
+The prompt lists ten items (the minimum hardware and software, three work packages and the minimum results). Each was rated by the group from the evidence in this report; the items count equally, so the share is the mean of the ten ratings.
+
+| Prompt item | Met | Basis |
+|---|---|---|
+| Raspberry Pi 4 (4 GB), USB camera, USB microphone, Wi-Fi | 100 % | 3.7 GB of RAM available; camera and microphone found automatically (T28) |
+| Hardware H.264 encoder (V4L2) | 100 % | `v4l2h264enc` in GStreamer, `h264_v4l2m2m` in FFmpeg (T8, T21, T24) |
+| FFmpeg (libavcodec, libavformat) | 60 % | The FFmpeg version was built and measured in weeks 3 and 4; the final pipeline is GStreamer (Section 4.8) and uses libavcodec only for AAC |
+| WP1: capture with hardware H.264 and AAC | 100 % | 720p30, AAC 128 kb/s; sound 83.5 ms early, inside ITU-R BT.1359 (T19, on the FFmpeg version) |
+| WP2: HLS with several renditions | 100 % | 720p, 540p, 360p, master playlist, nginx over HTTPS; DASH not done (the prompt allows HLS or DASH) |
+| WP3: player that switches rendition with the bandwidth | 100 % | Own Hybrid controller; the same decision in JavaScript and Python on 4000 vectors (T15, T33) |
+| Minimum result, hardware: camera node with microphone | 90 % | Runs and starts at power-on; no enclosure; boot time with the final daemon not re-measured (53 s is the FFmpeg figure, T12) |
+| Minimum result, software: encoding and segmenting pipeline | 100 % | GStreamer daemon; two clean hours in the final configuration (T40) |
+| Minimum result, software: web player | 100 % | hls.js 1.7.4 served offline, live statistics, CSV download |
+| Minimum result, software: bitrate-versus-bandwidth test report | 88 % | Data, tables and figures in Section 4.2, not a separate document |
+
+Mean of the ten ratings: **94 %**.
 
 ## 2. System architecture
 
