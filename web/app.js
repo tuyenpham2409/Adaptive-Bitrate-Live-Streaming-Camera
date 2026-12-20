@@ -32,6 +32,8 @@
   const log = [];
   window.abrLog = log;          // the same array, for e2e/run_e2e.py and for debugging in the console
   let lastFragKbps = 0, stalls = 0, switches = 0;
+  // Week 7 (20/12): network quality and the reason of every switch, for the session log (describe() in hybrid_abr.js)
+  let lastTtfbMs = '-', lastLoadPct = '-', lastInfo = null, lastSwitchWhy = '', lastSwitchWhyAt = 0, prevLevelLabel = null;
   let hls = null, t0 = Date.now(), status = 'connecting…';
   let lastFragAt = Date.now(), reconnects = 0, rcTimer = null;
   let osdEnabled = true;
@@ -85,7 +87,8 @@
         rememberBw: true,
         capToPlayerSize: capSize,
         postAppendBuffer: true,
-        coreFactory: useQ ? (bws) => new HybridAbr.QCore(bws, Q_POLICY) : (useMLP ? (bws) => new HybridAbr.MLPCore(bws, MLP_POLICY) : null)
+        coreFactory: useQ ? (bws) => new HybridAbr.QCore(bws, Q_POLICY) : (useMLP ? (bws) => new HybridAbr.MLPCore(bws, MLP_POLICY) : null),
+        onDecision: (info, d) => { lastInfo = info; if (d.target !== d.level && info.why) { lastSwitchWhy = info.why; lastSwitchWhyAt = Date.now(); } }
       });
     }
     hls = new Hls(cfg);
@@ -114,6 +117,8 @@
       lastFragAt = Date.now();
       const s = d.frag.stats, ms = s.loading.end - s.loading.start;
       if (ms > 0) lastFragKbps = Math.round(s.loaded * 8 / ms);
+      lastTtfbMs = s.loading.first >= s.loading.start && s.loading.first > 0 ? Math.round(s.loading.first - s.loading.start) : '-';   // time to first byte
+      lastLoadPct = ms > 0 && d.frag.duration > 0 ? Math.round(100 * ms / (d.frag.duration * 1000)) : '-';   // download time / playing time of the segment
     });
     hls.on(Hls.Events.ERROR, (_, d) => {
       if (d.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) stalls++;
@@ -133,6 +138,16 @@
     const buf = v.buffered.length ? Math.max(0, v.buffered.end(v.buffered.length - 1) - v.currentTime) : 0;
     const pq = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
     const customOk = abrMode === 'custom' && typeof HybridAbr !== 'undefined';
+    const levelLabel = lvl ? lvl.height + 'p' : '-';
+    let why = '';
+    if (prevLevelLabel !== null && prevLevelLabel !== '-' && levelLabel !== '-' && levelLabel !== prevLevelLabel) {   // the level changed since the last row
+      why = !hls.autoLevelEnabled ? 'manual selection' : (Date.now() - lastSwitchWhyAt < 10000 ? lastSwitchWhy : '');
+      lastSwitchWhy = '';
+    }
+    prevLevelLabel = levelLabel;
+    const info = hls.autoLevelEnabled && customOk ? lastInfo : null;
+    const nz = v => (v === null || v === undefined ? '-' : v);
+    const holdLeft = info && info.last_down_at !== null ? Math.max(0, info.hold - (performance.now() / 1000 - info.last_down_at)) : 0;
     const row = {
       t_s: ((Date.now() - t0) / 1000).toFixed(0),
       clock: new Date().toLocaleTimeString('en-GB'),
@@ -145,7 +160,15 @@
       latency_s: (hls.latency || 0).toFixed(2),
       dropped: pq.droppedVideoFrames || 0,
       stalls, switches,
-      mode: hls.autoLevelEnabled ? (customOk ? (useQ ? 'q' : (useMLP ? 'mlp' : 'custom')) : 'auto') : 'manual'
+      mode: hls.autoLevelEnabled ? (customOk ? (useQ ? 'q' : (useMLP ? 'mlp' : 'custom')) : 'auto') : 'manual',
+      // added at the END in week 7: old CSV readers use column names and are not affected
+      ttfb_ms: lastTtfbMs,                                        // time to first byte of the last segment (network delay)
+      load_pct: lastLoadPct,                                      // its download time as % of its playing time (over 100: arrives slower than it plays)
+      down_below_kbps: info ? nz(info.down_below) : '-',          // the level is left at once when the estimate is below this
+      up_above_kbps: info ? nz(info.up_above) : '-',              // the next level is considered from this estimate on
+      up_streak: info && info.streak !== null ? info.streak + '/' + info.n_up : '-',   // segments in a row that met the up conditions
+      hold_left_s: info ? holdLeft.toFixed(0) : '-',              // seconds left of the hold after the last down-switch
+      why                                                         // reason of the level change in this row (empty otherwise)
     };
     log.push(row);
     if (log.length > MAX_LOG_ROWS) log.splice(0, log.length - MAX_LOG_ROWS);

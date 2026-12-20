@@ -4,11 +4,15 @@
 (function () {
   'use strict';
   const ROW_H = 22, OVERSCAN = 12;
-  const COLS = [['t_s', 't (s)'], ['clock', 'time'], ['event', 'event'], ['level', 'level'], ['decoded', 'decoded'], ['level_kbps', 'level kb/s'],
-                ['est_kbps', 'est kb/s'], ['frag_kbps', 'seg kb/s'], ['buffer_s', 'buf s'], ['latency_s', 'lat s'], ['dropped', 'drop'],
+  // Week 7 (20/12): network quality and the switch thresholds come first, the reason of a switch is in the event column.
+  const COLS = [['t_s', 't (s)'], ['clock', 'time'], ['level', 'level'], ['est_kbps', 'est kb/s'], ['frag_kbps', 'seg kb/s'],
+                ['load_pct', 'load %'], ['ttfb_ms', 'ttfb ms'], ['buffer_s', 'buf s'],
+                ['down_below_kbps', '\u25BC if est <'], ['up_above_kbps', '\u25B2 if est \u2265'], ['up_streak', '\u25B2 run'], ['hold_left_s', 'hold s'],
+                ['event', 'event and reason'], ['latency_s', 'lat s'], ['decoded', 'decoded'], ['level_kbps', 'level kb/s'], ['dropped', 'drop'],
                 ['stalls', 'stalls'], ['switches', 'sw'], ['mode', 'mode']];
   const RANK = { '360p': 0, '540p': 1, '720p': 2 };
   const el = id => document.getElementById(id);
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const card = el('log-card'), scroller = el('log-scroll'), spacer = el('log-spacer'), rowsBox = el('log-rows'), head = el('log-head');
   if (!card || !scroller) { window.logView = { update() {}, reset() {} }; return; }
 
@@ -37,7 +41,8 @@
   function rowHtml(i, log) {
     const r = log[i], ev = events[i];
     const cls = 'lr' + (ev.indexOf('STALL') >= 0 ? ' stall' : (ev ? ' ev' : ''));
-    return `<div class="${cls}">` + COLS.map(c => `<span class="c-${c[0]}">${c[0] === 'event' ? ev : r[c[0]]}</span>`).join('') + '</div>';
+    const cell = c => c === 'event' ? esc(ev + (r.why ? (ev ? ': ' : '') + r.why : '')) : (r[c] === undefined ? '' : esc(r[c]));
+    return `<div class="${cls}">` + COLS.map(c => `<span class="c-${c[0]}">${cell(c[0])}</span>`).join('') + '</div>';
   }
 
   function paint(log) {
@@ -52,16 +57,36 @@
     el('log-count').textContent = total + (onlyEvents ? ' events of ' + log.length + ' rows' : ' rows');
   }
 
+  // One sentence from the newest row: how good the network is now and what would make the player switch.
+  function summary(r) {
+    if (!r) return '';
+    const net = 'Network now: estimate <b>' + r.est_kbps + '</b> kb/s, last segment ' + r.frag_kbps + ' kb/s (took ' + r.load_pct +
+                ' % of its playing time), first byte ' + r.ttfb_ms + ' ms, buffer ' + r.buffer_s + ' s.';
+    const down = r.down_below_kbps, up = r.up_above_kbps;
+    if (r.mode !== 'custom' || (down === '-' && up === '-' && r.up_streak === '-')) {
+      return net + ' <span class="muted">Switch thresholds are shown in the Hybrid ABR mode only.</span>';
+    }
+    const parts = [];
+    parts.push(down === '-' ? 'lowest level: cannot go lower' : '\u25BC to a lower level at once if the estimate falls below <b>' + down + '</b> kb/s');
+    parts.push(up === '-' ? 'highest level: cannot go higher' :
+      '\u25B2 one level up when the estimate stays at or above <b>' + up + '</b> kb/s for ' + String(r.up_streak).split('/')[1] +
+      ' segments (now ' + r.up_streak + ') with enough buffer' + (Number(r.hold_left_s) > 0 ? ', after the hold (' + r.hold_left_s + ' s left)' : ''));
+    return net + ' <span class="muted">At ' + r.level + ': ' + parts.join('; ') + '.</span>';
+  }
+
   function update() {
     const log = window.abrLog || [];
     sync(log);
+    const why = el('log-why'); if (why) why.innerHTML = summary(log[log.length - 1]);
     if (!visible) { el('log-count').textContent = log.length + ' rows'; return; }
     const total = onlyEvents ? evIdx.length : log.length;
     if (follow) scroller.scrollTop = Math.max(0, total * ROW_H - scroller.clientHeight);
     paint(log);
+    fitHead();
   }
 
   scroller.addEventListener('scroll', () => {
+    head.scrollLeft = scroller.scrollLeft;                  // the header has no scrollbar of its own: it follows the rows sideways
     const log = window.abrLog || [], total = onlyEvents ? evIdx.length : log.length;
     follow = scroller.scrollTop + scroller.clientHeight >= total * ROW_H - ROW_H * 1.5;     // at the bottom: keep following
     el('log-follow').checked = follow;
@@ -73,7 +98,9 @@
   el('log-clear').onclick = () => el('clear').click();
   const toggle = el('toggle-log');
   if (toggle) toggle.onclick = () => { visible = !card.classList.toggle('hidden'); toggle.classList.toggle('on', visible); update(); };
-  window.addEventListener('resize', () => paint(window.abrLog || []));
+  // the rows have a vertical scrollbar, the header has not: give the header the same width so that both stop at the same place sideways
+  const fitHead = () => { head.style.marginRight = (scroller.offsetWidth - scroller.clientWidth) + 'px'; head.scrollLeft = scroller.scrollLeft; };
+  window.addEventListener('resize', () => { fitHead(); paint(window.abrLog || []); });
 
   window.logView = { update, reset() { events = []; evIdx = []; processed = 0; firstRef = null; update(); } };
 })();

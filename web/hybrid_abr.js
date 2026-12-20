@@ -140,13 +140,43 @@
     }
   }
 
+  // Week 7 (20/12/2026): the numbers that explain one decision of HybridCore, for the session log. Pure: it reads the core after
+  // onSegment() and changes nothing, so the decisions (and the 4000 test vectors) are untouched.
+  //   down_below  the estimate under which the current level is left at once   = BANDWIDTH(level) / m_down      (null at the lowest level)
+  //   up_above    the estimate from which the next level is considered         = BANDWIDTH(level + 1) / m_up   (null at the highest level)
+  //   streak      segments in a row that met the up conditions (est, buffer, hold), n_up are needed
+  //   why         text for the row in which the level changed (ASCII, no comma: it goes into the CSV)
+  // For QCore / MLPCore (learned policies) there are no such thresholds: only a short note on a switch.
+  function describe(core, level, target, bufS, nowS, names) {
+    const nm = i => (names && names[i]) || ('L' + i);
+    const info = { est: Math.round(core.est || 0), down_below: null, up_above: null, streak: null, n_up: null, hold: null, last_down_at: null, why: '' };
+    if (!(core instanceof HybridCore)) {
+      if (target !== level) info.why = 'learned policy: ' + nm(level) + ' to ' + nm(target);
+      return info;
+    }
+    const p = core.p, bw = core.bw;
+    if (level > 0) info.down_below = Math.round(bw[level] / p.m_down);
+    if (level < bw.length - 1) info.up_above = Math.round(bw[level + 1] / p.m_up);
+    info.streak = core.streak; info.n_up = p.n_up; info.hold = p.hold;
+    info.last_down_at = core.lastDown > -1e8 ? core.lastDown : null;
+    if (target < level) {
+      info.why = 'est ' + info.est + ' < ' + info.down_below + ' kb/s (' + Math.round(bw[level]) + '/' + p.m_down + ')';
+      if (bufS < p.buf_emerg) info.why += '; buffer ' + bufS.toFixed(1) + ' s < ' + p.buf_emerg + ' s so lower still';
+    } else if (target > level) {
+      info.why = 'est ' + info.est + ' >= ' + info.up_above + ' kb/s (' + Math.round(bw[level + 1]) + '/' + p.m_up + ') for ' + p.n_up +
+                 ' segments; buffer ' + bufS.toFixed(1) + ' s >= ' + p.buf_up + ' s';
+    }
+    return info;
+  }
+
   function makeController(Hls, options) {
     const opts = Object.assign({
       preset: 'balanced',
       rememberBw: true,
       capToPlayerSize: false,
       postAppendBuffer: true,
-      coreFactory: null          // (bwKbps[], params) => core; default HybridCore (?abr=q passes a QCore)
+      coreFactory: null,         // (bwKbps[], params) => core; default HybridCore (?abr=q passes a QCore)
+      onDecision: null           // (info, {level, target}) after every segment: describe() of that decision (session log, week 7)
     }, options || {});
     const presetParams = PRESETS[opts.preset] || PRESETS.balanced;
 
@@ -204,6 +234,13 @@
         const effBuf = this.opts.postAppendBuffer ? buf + (data.frag.duration || 0) : buf;
         const rawTarget = this.core.onSegment(data.frag.level, st.loaded * 8 / 1000, durS, effBuf, performance.now() / 1000);
         this.target = Math.min(rawTarget, this._viewportCapLevel());
+        if (typeof this.opts.onDecision === 'function') {
+          try {
+            const names = (this.hls.levels || []).map(l => (l.height || '?') + 'p');
+            this.opts.onDecision(describe(this.core, data.frag.level, this.target, effBuf, performance.now() / 1000, names),
+                                 { level: data.frag.level, target: this.target });
+          } catch (_) {}                      // the log must never disturb the decision
+        }
         if (this.opts.rememberBw && this.core.est) saveBwKbps(this.core.est);
       }
       get firstAutoLevel() { return this.target; }
@@ -227,6 +264,6 @@
     };
   }
 
-  const api = { HybridCore, QCore, MLPCore, DEFAULTS, PRESETS, makeController };
+  const api = { HybridCore, QCore, MLPCore, DEFAULTS, PRESETS, makeController, describe };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HybridAbr = api;
 })(typeof self !== 'undefined' ? self : this);

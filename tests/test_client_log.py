@@ -224,15 +224,44 @@ class TestViewerPageMarkup(unittest.TestCase):
             self.assertIn(col, js)
         i = js.index("const row = {")
         block = js[i:js.index("};", i)]
-        keys = re.findall(r"^\s+(\w+):", block, re.M)                      # "stalls, switches," are written in short form
-        self.assertEqual(keys, ["t_s", "clock", "level", "decoded", "level_kbps", "est_kbps", "frag_kbps", "buffer_s", "latency_s", "dropped", "mode"])
+        keys = re.findall(r"^\s+(\w+):", block, re.M)                      # "stalls, switches," and "why" are written in short form
+        old13 = ["t_s", "clock", "level", "decoded", "level_kbps", "est_kbps", "frag_kbps", "buffer_s", "latency_s", "dropped", "mode"]
+        added = ["ttfb_ms", "load_pct", "down_below_kbps", "up_above_kbps", "up_streak", "hold_left_s"]
+        self.assertEqual(keys, old13 + added)                                # the old columns keep their order; new ones come last
         self.assertIn("stalls, switches,", block)
+        self.assertLess(block.index("stalls, switches,"), block.index("mode:"))
+        self.assertLess(block.index("mode:"), block.index("ttfb_ms:"))
+        self.assertTrue(block.rstrip().endswith("why                                                         // reason of the level change in this row (empty otherwise)"))
 
     def test_reporter_never_reads_the_page_numbers_it_does_not_need(self):
         js = open(os.path.join(ROOT, "web", "clients.js"), encoding="utf-8").read()
         self.assertIn("'/api/clientlog'", js)
         self.assertNotIn("document.cookie", js)
         self.assertNotIn("localStorage", js)
+
+class TestSessionLogNetworkColumns(unittest.TestCase):
+    """20/12/2026: the session log shows network quality and the reason of each switch (describe() in hybrid_abr.js, tests/test_abr_describe.js)."""
+
+    def read(self, name):
+        with open(os.path.join(ROOT, "web", name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_every_new_column_is_in_the_live_table_and_the_page_has_the_summary_line(self):
+        lv, html = self.read("logview.js"), self.read("index.html")
+        for col in ("load_pct", "ttfb_ms", "down_below_kbps", "up_above_kbps", "up_streak", "hold_left_s", "event"):
+            self.assertIn(f"['{col}'", lv, col)
+        self.assertIn('id="log-why"', html)
+        css = self.read("styles.css")
+        grid = re.search(r"\.lr \{ display: grid; grid-template-columns: ([^;]+);", css).group(1).split()
+        self.assertEqual(len(grid), len(re.findall(r"\['\w+', '", lv.split("const COLS")[1].split("];")[0])), "grid columns and COLS differ")
+
+    def test_controller_reports_through_describe_and_the_decision_rule_is_not_touched(self):
+        js = self.read("hybrid_abr.js")
+        self.assertIn("describe(this.core, data.frag.level, this.target", js)
+        self.assertIn("onDecision", js)
+        self.assertIn("makeController, describe }", js)
+        app = self.read("app.js")
+        self.assertIn("onDecision:", app)
 
 
 if __name__ == "__main__":
