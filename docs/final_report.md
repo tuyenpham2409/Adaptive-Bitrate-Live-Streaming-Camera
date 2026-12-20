@@ -94,6 +94,12 @@ A quiet scene needs fewer bits than a busy one for the same picture, and the har
 - **Scope:** all three renditions adapt by default, each with its own floor taken from its measured quality curves (`adapt` and `min_ratio` in the configuration); the master playlist keeps the declared `BANDWIDTH`, so the player's ABR sees the same ladder as before. The loop is wrapped so that an exception cannot touch the video path, and `GET /api/health` shows `content_aware` (activity, ratio, state, current bitrates, number of changes).
 - **Cost:** the frame difference takes 3.2 ms in pure Python on the Pi and 0.3 ms with numpy, which the meter uses when it is installed (optional). The daemon process used 84 % and 87 % of one core with the feature off and 90 % and 90 % with it on (four 60 s measurements, numpy active): about 5 points, most of it the software scaling of the tap, not the difference. 18 unit tests (`tests/test_content_aware.py`) cover the meter, the controller (hold, steps, partial motion, fail safe) and the wiring with a running mock pipeline.
 
+### 2.7 Log of every viewer (week 7)
+
+The session log of Section 2.5 lives in one browser tab, so it shows only what that machine saw. With viewers on several machines, each page now also reports its player numbers to the daemon (`web/clients.js`, `daemon/client_log.py`): rendition, bandwidth estimate, segment rate, buffer, latency, dropped frames, stalls, switches, browser, screen and connection type. The Viewers table under the session log shows the latest row of every viewer, and one CSV holds all rows on the daemon's clock, so that machines with different clocks line up. A post is about 1.2 KB every 5 s per viewer. Every field is checked on the daemon (numbers clamped, text stripped of commas and formula signs, 30 rows per post, 64 viewers, 20 MB file in RAM). A web page cannot read the CPU load, battery or Wi-Fi signal of the viewer's machine; the connection type exists only in Chromium browsers; a hidden tab is throttled by the browser (the table marks it). The old session log, its CSV download and the CSV columns are unchanged, and the ABR code is not touched.
+
+It was tested with unit tests, the mock daemon and two browser tabs (both appeared in the table within 5 s, 48 CSV rows with the right columns); it has not yet run on the Pi with viewers on other machines (Section 8).
+
 ## 3. Modelling
 
 The models were built before the board tests and then checked against them. Three tools were used: UML (PlantUML, 8 diagrams in `models/uml/`), SystemC 2.3.4 (`models/abr_pipeline_v3.cpp`, `models/abr_pipeline_v4.cpp`) and Python (`models/*.py`).
@@ -446,6 +452,7 @@ The decoder is the stage where both recorded stalls began, and with software dec
 - The learned ABR controllers were tested on one fast-changing profile, one run each, and not trained on real traces; `responsive` was not repeated.
 - Watts and the real 5 V input voltage were not measured (no sensor on the Pi 4, no USB-C meter used).
 - WebRTC for latency below 300 ms was not built; HLS gives 3.3-3.4 s.
+- The per-viewer log (Section 2.7) is built and tested on the laptop only (unit tests, mock daemon, two browser tabs): it has not run on the Pi with viewers on other machines, so its CPU cost on the Pi and the numbers of real remote viewers are not measured.
 
 ## 9. Who did what
 

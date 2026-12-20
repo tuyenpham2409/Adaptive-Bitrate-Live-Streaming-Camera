@@ -40,6 +40,7 @@
           <button id="native">1:1 Pixels: OFF</button>
           <button id="toggle-stats" class="on">Stats</button>
           <button id="toggle-log" class="on" title="Show or hide the live session log">Log</button>
+          <button id="toggle-viewers" class="on" title="Show or hide the table of everyone who is watching">Viewers</button>
         </div>
       </div>
     </section>
@@ -86,12 +87,27 @@
     </div>
   </section>
 
+  <section id="viewers-card" class="card log-card">
+    <div class="card-head">
+      <span>Viewers <span id="viewers-count" class="muted">0 active</span></span>
+      <span class="log-tools"><button id="viewers-csv" title="Every row that every viewer reported, as one CSV">Download CSV</button></span>
+    </div>
+    <div class="viewers-wrap">
+      <table class="viewers">
+        <thead><tr><th>viewer</th><th>address</th><th>device</th><th>network</th><th>level</th><th>est kb/s</th><th>buf s</th><th>lat s</th>
+          <th>stalls</th><th>sw</th><th>drop</th><th>mode</th><th>state</th></tr></thead>
+        <tbody id="viewers-body"><tr><td colspan="13" class="muted">no viewer has reported yet</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- Vendored locally: works 100% offline / LAN-only with zero CDN dependency -->
   <script src="vendor/hls.min.js"></script>
   <script src="hybrid_abr.js"></script>
   <script src="q_policy.js"></script>
   <script src="mlp_policy.js"></script>
   <script src="logview.js"></script>
+  <script src="clients.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

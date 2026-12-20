@@ -37,6 +37,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst
 
+import client_log
 import content_aware
 
 Gst.init(None)
@@ -888,10 +889,18 @@ def _inside(base: str, path: str) -> bool:
         return False
 
 
-def make_handler(cam: AbrCamPipeline, sampler: TelemetrySampler, web_dir: str | None):
+def make_handler(cam: AbrCamPipeline, sampler: TelemetrySampler, web_dir: str | None, clog: "client_log.ClientLog | None" = None):
+    clog = clog or client_log.ClientLog({"enabled": False})
     class ApiHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass  # keep logs clean
+
+        def _viewer_ip(self) -> str:
+            """The viewer's address. Behind Nginx (same machine) it is in X-Real-IP; a header from any other peer is not trusted."""
+            peer = self.client_address[0]
+            if peer in ("127.0.0.1", "::1"):
+                return self.headers.get("X-Real-IP") or peer
+            return peer
 
         def _send_json(self, code: int, obj: dict):
             body = json.dumps(obj).encode("utf-8")
@@ -943,6 +952,17 @@ def make_handler(cam: AbrCamPipeline, sampler: TelemetrySampler, web_dir: str | 
                 self._send_json(200, sampler.sample(cam.status_dict()))
             elif path == "/api/camera/controls":
                 self._send_json(200, {"device": cam.video_dev, "controls": get_v4l2_controls(cam.video_dev)})
+            elif path == "/api/clients":                       # week 7: what each viewer's player reports (client_log.py)
+                self._send_json(200, clog.snapshot())
+            elif path == "/api/clients.csv":
+                data = clog.csv_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="abrcam_viewers.csv"')
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
             elif path == "/api/snapshot":
                 jpg = cam.get_snapshot()
                 if not jpg:
@@ -1000,7 +1020,10 @@ def make_handler(cam: AbrCamPipeline, sampler: TelemetrySampler, web_dir: str | 
                 if not isinstance(body, dict):
                     self._send_json(400, {"error": "JSON object expected"}); return
 
-                if path == "/api/osd":
+                if path == "/api/clientlog":
+                    code, ans = clog.ingest(body, self._viewer_ip())
+                    self._send_json(code, ans)
+                elif path == "/api/osd":
                     ok = cam.set_osd(bool(body.get("enabled", True)))
                     self._send_json(200, {"ok": ok, "osd_enabled": cam.status_dict()["osd_enabled"]})
                 elif path == "/api/camera/controls":
@@ -1083,9 +1106,10 @@ def main():
     cam.start()
     sd_notify("READY=1")
 
+    clog = client_log.ClientLog(cfg.get("client_log"))      # week 7: per-viewer player numbers (on unless "enabled": false)
     server = ThreadingHTTPServer(
         (cfg["api_host"], cfg["api_port"]),
-        make_handler(cam, sampler, args.serve_web),
+        make_handler(cam, sampler, args.serve_web, clog),
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=watchdog_loop, args=(cam, stop_ev), daemon=True).start()

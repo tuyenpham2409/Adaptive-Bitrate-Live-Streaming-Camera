@@ -150,6 +150,7 @@
     log.push(row);
     if (log.length > MAX_LOG_ROWS) log.splice(0, log.length - MAX_LOG_ROWS);
     if (window.logView) window.logView.update();
+    if (window.viewerReport) window.viewerReport.push(row, { reloads: reconnects });     // week 7: multi-viewer log (clients.js); the row itself is not changed
 
     document.getElementById('st-res').textContent = `${row.level} (${row.decoded})`;
     document.getElementById('st-bw').textContent = `${row.est_kbps} kb/s`;

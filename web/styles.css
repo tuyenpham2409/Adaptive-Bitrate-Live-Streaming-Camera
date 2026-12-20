@@ -240,3 +240,12 @@ input[type="range"] {
 .lr.ev { background: rgba(56, 189, 248, 0.10); color: var(--accent); }
 .lr.stall { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
 .log-table { overflow-x: auto; }
+
+/* ---- viewers table (web/clients.js) ---- */
+.viewers-wrap { overflow-x: auto; background: #0d121c; }
+table.viewers { border-collapse: collapse; width: 100%; font: 11.5px/22px ui-monospace, monospace; white-space: nowrap; }
+table.viewers th { text-align: left; background: var(--panel-alt); color: var(--muted); font-weight: 600; padding: 0 10px; border-bottom: 1px solid var(--border); }
+table.viewers td { padding: 0 10px; }
+table.viewers tr.me { color: var(--accent); }
+table.viewers tr.idle { color: var(--muted); opacity: .6; }
+table.viewers tr.warn td { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }

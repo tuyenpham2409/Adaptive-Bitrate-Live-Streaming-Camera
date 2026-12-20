@@ -88,6 +88,7 @@ A quiet scene needs fewer bits than a busy one for the same picture. With `"cont
 
 `POST` bodies must be JSON with `Content-Type: application/json` and, when the browser sends an `Origin`, it must match the host (a cross-site form cannot restart the pipeline). `GET /api/health`, `GET /api/telemetry` (CPU, temperature, throttling, RSS, RAM disk, viewers, restarts, stalls, per-stage flow),
 `GET/POST /api/camera/controls` (allow-listed V4L2 controls), `POST /api/osd` (clock overlay: only in the `--mock` pipeline; the real-camera pipeline has none and answers `ok: false`), `GET /api/snapshot` (JPEG taken before the decoder, no CPU), `POST /api/restart`.
+Week 7, several viewers: `POST /api/clientlog` (each open page sends its player numbers every 5 s; `?rep=0` turns it off), `GET /api/clients` (latest row of every viewer, shown in the **Viewers** table under the session log) and `GET /api/clients.csv` (every row of every viewer, daemon clock, in `/dev/shm/abrcam_clients.csv`, capped at 20 MB; `client_log` in the configuration).
 
 ## Develop on a laptop (no Pi)
 
@@ -141,7 +142,7 @@ Recovery layers: GstBus error or EOS and a silent stage (5 s) or a playlist olde
 ## Repository layout
 
     daemon/    abrcam_daemon.py (GStreamer pipeline, REST API, watchdog, flow monitor), config.json, config_single720.json
-    web/       index.html, app.js, styles.css, hybrid_abr.js (ABR controller), logview.js (live session log), vendor/hls.min.js (offline)
+    web/       index.html, app.js, styles.css, hybrid_abr.js (ABR controller), logview.js (live session log), clients.js (per-viewer report and Viewers table), vendor/hls.min.js (offline)
     nginx/ systemd/ scripts/   deployment (install.sh, setup_tls_auth.sh), measurement scripts (tc_steps, seg_rates, soak_log, monitor ...)
     tools/     analysis: abr_run_summary, stability_report, stall_summary, av_sync, frame_stats, quality_eval, viewer_load, bench_pipeline (FFmpeg vs GStreamer), power_log / power_summary, content_probe
     models/    UML (PlantUML), SystemC v3/v4, Python ABR models and figure scripts; see models/README.md
