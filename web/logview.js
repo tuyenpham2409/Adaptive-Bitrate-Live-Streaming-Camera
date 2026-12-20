@@ -5,8 +5,13 @@
   'use strict';
   const ROW_H = 22, OVERSCAN = 12;
   // Week 7 (20/12): network quality and the switch thresholds come first, the reason of a switch is in the event column.
-  const COLS = [['t_s', 't (s)'], ['clock', 'time'], ['level', 'level'], ['est_kbps', 'est kb/s'], ['frag_kbps', 'seg kb/s'],
-                ['load_pct', 'load %'], ['ttfb_ms', 'ttfb ms'], ['buffer_s', 'buf s'],
+  const COLS = [['t_s', 't (s)'], ['clock', 'time'], ['level', 'level', 'Rendition on the screen now (the segment that is playing).'],
+                ['dl_level', 'dl level', 'Rendition of the newest downloaded segment. It differs from "level" while the buffer ahead is still playing: a switch shows on the screen only after that.'],
+                ['est_kbps', 'est kb/s'], ['frag_kbps', 'seg kb/s'],
+                ['load_pct', 'load %'], ['ttfb_ms', 'ttfb ms'],
+                ['wait_s', 'wait s', 'Seconds since the last segment finished. When it is as long as "buf s", the picture stops.'],
+                ['req_s', 'req s', 'Age of the segment request that is open now. "-" = none open: nothing new is on the server yet, or the player has not asked.'],
+                ['buffer_s', 'buf s'],
                 ['down_below_kbps', '\u25BC if est <'], ['up_above_kbps', '\u25B2 if est \u2265'], ['up_streak', '\u25B2 run'], ['hold_left_s', 'hold s'],
                 ['event', 'event and reason'], ['latency_s', 'lat s'], ['decoded', 'decoded'], ['level_kbps', 'level kb/s'], ['dropped', 'drop'],
                 ['stalls', 'stalls'], ['switches', 'sw'], ['mode', 'mode']];
@@ -21,7 +26,7 @@
   let processed = 0, firstRef = null;
   let follow = true, onlyEvents = false, visible = true;
 
-  head.innerHTML = COLS.map(c => `<span class="c-${c[0]}">${c[1]}</span>`).join('');
+  head.innerHTML = COLS.map(c => `<span class="c-${c[0]}"${c[2] ? ' title="' + esc(c[2]) + '"' : ''}>${c[1]}</span>`).join('');
 
   function classify(i, log) {
     const r = log[i], p = i ? log[i - 1] : null; let ev = '';
@@ -60,8 +65,18 @@
   // One sentence from the newest row: how good the network is now and what would make the player switch.
   function summary(r) {
     if (!r) return '';
-    const net = 'Network now: estimate <b>' + r.est_kbps + '</b> kb/s, last segment ' + r.frag_kbps + ' kb/s (took ' + r.load_pct +
-                ' % of its playing time), first byte ' + r.ttfb_ms + ' ms, buffer ' + r.buffer_s + ' s.';
+    let net = 'Network now: estimate <b>' + r.est_kbps + '</b> kb/s, last segment ' + r.frag_kbps + ' kb/s (took ' + r.load_pct +
+              ' % of its playing time), first byte ' + r.ttfb_ms + ' ms, buffer ' + r.buffer_s + ' s.';
+    // waiting for the next segment: how long nothing has arrived, and whether a request is open (slow link) or none is (nothing new to ask for)
+    const wait = Number(r.wait_s), buf = Number(r.buffer_s);
+    if (isFinite(wait)) {
+      net += ' Last segment finished ' + r.wait_s + ' s ago' + (r.req_s === '-' ? ', no request open.' : ', request open for ' + r.req_s + ' s.');
+      if (isFinite(buf) && wait >= buf && buf > 0) net += ' <span class="warn">No segment for as long as the buffer lasts: the picture stops.</span>';
+    }
+    // a switch is ordered when the segment is downloaded, but shows on the screen only after the buffer ahead has played
+    if (r.dl_level && r.dl_level !== '-' && r.level !== '-' && r.dl_level !== r.level) {
+      net += ' Playing <b>' + r.level + '</b> while already downloading <b>' + r.dl_level + '</b>: it appears on the screen after the ' + r.buffer_s + ' s ahead have played.';
+    }
     const down = r.down_below_kbps, up = r.up_above_kbps;
     if (r.mode !== 'custom' || (down === '-' && up === '-' && r.up_streak === '-')) {
       return net + ' <span class="muted">Switch thresholds are shown in the Hybrid ABR mode only.</span>';

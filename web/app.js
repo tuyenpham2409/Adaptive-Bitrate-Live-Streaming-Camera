@@ -34,6 +34,8 @@
   let lastFragKbps = 0, stalls = 0, switches = 0;
   // Week 7 (20/12): network quality and the reason of every switch, for the session log (describe() in hybrid_abr.js)
   let lastTtfbMs = '-', lastLoadPct = '-', lastInfo = null, lastSwitchWhy = '', lastSwitchWhyAt = 0, prevLevelLabel = null;
+  // waiting for the next segment (20/12, evening): rendition of the newest downloaded segment, and the start of the request that is open now
+  let lastDlLevel = '-', reqOpenAt = null;
   let hls = null, t0 = Date.now(), status = 'connecting…';
   let lastFragAt = Date.now(), reconnects = 0, rcTimer = null;
   let osdEnabled = true;
@@ -64,7 +66,7 @@
   }
 
   function startPlayer() {
-    lastFragAt = Date.now();
+    lastFragAt = Date.now(); reqOpenAt = null; lastDlLevel = '-';
     if (hls) { hls.destroy(); hls = null; }
     if (!Hls.isSupported()) {
       v.src = src;
@@ -113,8 +115,10 @@
     });
 
     hls.on(Hls.Events.LEVEL_SWITCHED, () => { switches++; paintLevels(); });
+    hls.on(Hls.Events.FRAG_LOADING, (_, d) => { if (!d.frag.type || d.frag.type === 'main') reqOpenAt = Date.now(); });   // a segment request is open from here
     hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
-      lastFragAt = Date.now();
+      lastFragAt = Date.now(); reqOpenAt = null;
+      const lv = hls.levels && hls.levels[d.frag.level]; lastDlLevel = lv ? lv.height + 'p' : '-';        // what the downloader is on; the picture follows after the buffer
       const s = d.frag.stats, ms = s.loading.end - s.loading.start;
       if (ms > 0) lastFragKbps = Math.round(s.loaded * 8 / ms);
       lastTtfbMs = s.loading.first >= s.loading.start && s.loading.first > 0 ? Math.round(s.loading.first - s.loading.start) : '-';   // time to first byte
@@ -122,6 +126,7 @@
     });
     hls.on(Hls.Events.ERROR, (_, d) => {
       if (d.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) stalls++;
+      if (d.details === Hls.ErrorDetails.FRAG_LOAD_ERROR || d.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) reqOpenAt = null;   // that request is over (a retry opens a new one)
       if (!d.fatal) return;
       if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
       reconnect('fatal ' + d.details, 3000);
@@ -168,6 +173,9 @@
       up_above_kbps: info ? nz(info.up_above) : '-',              // the next level is considered from this estimate on
       up_streak: info && info.streak !== null ? info.streak + '/' + info.n_up : '-',   // segments in a row that met the up conditions
       hold_left_s: info ? holdLeft.toFixed(0) : '-',              // seconds left of the hold after the last down-switch
+      wait_s: ((Date.now() - lastFragAt) / 1000).toFixed(1),      // seconds since the last segment finished (as long as the buffer: the picture stops)
+      req_s: reqOpenAt ? ((Date.now() - reqOpenAt) / 1000).toFixed(1) : '-',   // age of the segment request that is open now; '-' = none (nothing new to ask for)
+      dl_level: lastDlLevel,                                      // rendition of the newest downloaded segment; the picture (level) follows after the buffer
       why                                                         // reason of the level change in this row (empty otherwise)
     };
     log.push(row);
