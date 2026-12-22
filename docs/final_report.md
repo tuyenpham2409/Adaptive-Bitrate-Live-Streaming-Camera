@@ -188,7 +188,7 @@ The models predict the pattern (which step stalls, which switches happen) and th
 
 Tests T1-T7 (weeks 1-2: camera, microphone and the first hardware-encoded stream) are described in the week 1 and 2 reports, which are not part of this repository. T8 to T38 are in the weekly reports in `docs/reports/`; T39 to T56 are new in week 7.
 
-### 4.1 Overview of T8 to T56
+### 4.1 Overview of T8 to T62
 
 | ID | Week | Test | Result | Pass |
 |---|---|---|---|---|
@@ -238,10 +238,18 @@ Tests T1-T7 (weeks 1-2: camera, microphone and the first hardware-encoded stream
 | T54 | 7 | Board: 30-minute soak with content-aware bitrate on all renditions and one headless 720p viewer | 827 samples, 0 stalls, 0 restarts, no throttling, CPU 85 %, 34 C at most; 1766 segments per rendition of 1.016-1.027 s, none short; 49 / 45 / 21 % less bitrate in a quiet scene | yes |
 | T55 | 7 | Nine-step sweep at home on the second Pi with the cafe code (content-aware off), `sync=3` | 0 stalls, minimum buffer 0.39 s, 21 level changes (T33: 4) | partly |
 | T56 | 7 | The same sweep at home with the final code (content-aware on) | 0 stalls, minimum buffer 1.12 s, 22 level changes | partly |
+| T57 | 7 | Viewer log on the board: four browser tabs, API through nginx with the login | 4 viewers listed with address, browser, level, estimate, buffer, stalls and state; 892 rows in the CSV; a second device (phone) not tried | yes |
+| T58 | 7 | Session log on the board: thresholds and reasons of the switches | 720p to 540p at 18:26:14 with `est 2939 < 3381 kb/s (3043/0.9)`, back to 720p 8 s later; an up-switch decided at 16:47:22 shows on the screen 4 s later (buffer ahead) | yes |
+| T59 | 7 | The stalls of 20/12 traced with the Pi's power log, nginx log, clock and viewer file | 16:48:47 the Pi was off (log ends 16:48:44, next boot 18:24:16); 18:27:46 a network hang of about 6 s in three viewers at once (Pi Wi-Fi transmit 1.06 and 0.79 Mbit/s, no 720p request finished for 6 s), longer than the 3 s buffer | yes |
+| T60 | 7 | Waiting columns (`wait_s`, `req_s`, `dl_level`) against a synthetic stream with a rate-limited link | `req_s` as long as `wait_s` on a slow link; `dl_level` leads `level` by the buffer (4 s); a source that stops and the Pi's own page not yet tried | partly |
+| T61 | 7 | Three players on one shared link (laptop, synthetic stream, constant-rate limiter), one run each | No stall; the estimates add up to 133-139 % of the link; at 2.5 Mbit/s each one player went to 720p and two stayed at 540p | partly |
+| T62 | 7 | Three players, each on its own link (1.0, 2.2 and 6.0 Mbit/s), then two links swapped | 360p, 540p and 720p at the same time; after the swap only the two players moved (720p after 11 s, 360p after 7 s with 2 stalls); the third did not react | partly |
 
 ### 4.2 Bitrate against bandwidth (the main result)
 
 The same nine-step `tc` schedule (none, 5, 2.5, 1.2, 0.7, 1.2, 2.5, 5 Mbit/s, none; 60 s each) was run with the adaptive stream (T33) and with a single 720p stream (T34), and in week 5 with the first ladder (T30). The player was Chrome on a laptop over Wi-Fi to the Pi.
+
+What the shaping stands for: `tc` limits the outgoing rate of the Pi's `wlan0` (Pi to browser) with one constant-rate limiter and a 400 ms queue, for all viewers together. The player cannot see where a bottleneck is. It decides from the size and download time of each segment and from its buffer, so a slow link in front of the Pi looks to it like a slow link in front of the viewer. The limiter is a clean, repeatable stand-in for such a link and not a copy of a real one: a real link varies, loses packets and carries other traffic, as the cafe runs (Section 4.4) show. These sweeps had one viewer; several players are in Section 4.9.
 
 | `tc` step | Model: Hybrid | Model: fixed 720p stalls | Board T33: rendition, stalls | Board T34 (720p only): stalls, frozen | T33 median latency |
 |---|---|---|---|---|---|
@@ -399,6 +407,32 @@ GStreamer needs 57 % less CPU than the FFmpeg pipeline of week 4 and 50 % less t
 
 Other reasons, from the repository and not from this benchmark: (1) the bitrate of a running encoder can be changed in GStreamer (`set_property` on the live element, Section 4.5) but not in a running FFmpeg process, so the content-aware bitrate is not possible with FFmpeg; (2) pad probes on every stage gave the stage monitor that traced the stalls to the hardware JPEG decoder (Section 7), FFmpeg shows only the output; (3) the daemon is one process with a notify watchdog (recovery in 4 s) and a REST API for controls, snapshots and telemetry; with FFmpeg we needed an extra watchdog that detected a hang after 15 s and recovered after 21 s (T22). In favour of FFmpeg: it is far simpler (one command against a daemon of about 1100 lines with tests), starts 1.4 s faster, produces exactly 1.000 s segments (by duplicating frames), and writes fragmented MP4, which `hlssink3` would need `gstreamer1.0-plugins-rs` for on Raspberry Pi OS. Limits of the test: two runs per variant, scene with people moving about that was not the same in each run, the GStreamer figure is for software JPEG decoding as shipped, the time of the hardware codec itself is in neither CPU number.
 
+### 4.9 Several players: one shared link and separate links (T61, T62)
+
+The sweeps of Section 4.2 had one viewer. To see what the controller does when several players are present we ran three real players of `web/` side by side on the laptop against a synthetic live stream with the same three rungs (BANDWIDTH 2891, 1461 and 691 kbit/s) behind a server that limits the rate (`e2e/serve_perclient.py`, `e2e/viewers.html`; numbers in `results/week7/t61_t62_several_players.csv`). It is not the Pi: the limiter is a constant rate without loss, and each case was run once, for about 100 s (T61) and 130 s (T62), start-up left out.
+
+**T61, one shared link.** The players compete for one rate, as viewers do for the Wi-Fi of the Pi when `wlan0` is limited.
+
+| Run | Link | Level of each viewer | Switches | Stalls | Sum of the mean estimates |
+|---|---|---|---|---|---|
+| 1 viewer | 2.2 Mbit/s | 540p | 0 | 0 | 2124 kbit/s |
+| 3 viewers | 6.6 Mbit/s (2.2 each) | 540p, 540p, 540p | 0, 0, 0 | 0 | 8772 kbit/s (133 %) |
+| 3 viewers | 7.5 Mbit/s (2.5 each) | 720p, 540p, 540p | 1, 0, 0 | 0 | 10390 kbit/s (139 %) |
+
+No player stalled; the minimum buffer was 1.5 s with one viewer and 2.3 s or more with three. The estimates add up to more than the link (133 and 139 %), because the downloads of the players are interleaved and at any moment one of them sees most of the link; and under equal conditions one player went up to 720p while the other two stayed at 540p. The result was sustainable here (the declared BANDWIDTH of the three choices adds up to 5.8 Mbit/s of the 7.5), but a link just below what such optimistic choices need could stall. We did not find such a case, and one run does not exclude it.
+
+**T62, one link for each player.** Three players, each behind its own limiter; at 78 s the links of viewers 1 and 3 were swapped.
+
+| Viewer | Own link | Steady level | After the swap | Reaction | Stalls |
+|---|---|---|---|---|---|
+| 1 | 1.0, then 6.0 Mbit/s | 360p | 720p | 540p after 8 s, 720p after 11 s | 0 |
+| 2 | 2.2 Mbit/s, unchanged | 540p | 540p | none | 0 |
+| 3 | 6.0, then 1.0 Mbit/s | 720p | 360p | 540p after 5 s, 360p after 7 s | 2 (minimum buffer 0.65 s) |
+
+Each player took the rung that fits its own link (360p, 540p and 720p at the same time, without a switch or a stall), and when the two links were swapped only those two players moved; the third did not react. The sixfold fall at once cost viewer 3 two stalls, which the gradual steps of Section 4.2 did not.
+
+**What it shows and what it does not.** The adaptation is a property of each player and follows its own link; players that share a link compete for it and do not split it evenly. Not tried: the same on the Pi (a `tc` class for each viewer address), a phone or another device, a link only just below the demand, and runs longer than two minutes. The real link of a viewer also varies and loses packets, which a constant-rate limiter does not (the cafe runs of Section 4.4 do).
+
 ## 5. Hardware acceleration
 
 Week 3 and 4 ran at Level 1: the CPU decoded the MJPEG, scaled the picture three times and encoded the audio three times, and only the H.264 encoding was in hardware (225 % of one core). Week 5 moved decoding and scaling to the V4L2 block (Level 3) and encoded the audio once. With Amdahl's law, S = 1 / ((1 - p) + p/s + c), the larger accelerated fraction p and the smaller overhead gave a 2.48x lower CPU load (225 % to 90.9 %), 22.6 C lower temperature (62.5 to 39.9 C) and 35.7 % less memory (129 to 79-85 MB). The T32 soak confirmed this over an hour: mean 93 % of a core, 40.9 C at most, never throttled.
@@ -488,7 +522,8 @@ The decoder is the stage where both recorded stalls began, and with software dec
 - The learned ABR controllers were tested on one fast-changing profile, one run each, and not trained on real traces; `responsive` was not repeated.
 - Watts and the real 5 V input voltage were not measured (no sensor on the Pi 4, no USB-C meter used).
 - WebRTC for latency below 300 ms was not built; HLS gives 3.3-3.4 s.
-- The per-viewer log (Section 2.7) is built and tested on the laptop only (unit tests, mock daemon, two browser tabs): it has not run on the Pi with viewers on other machines, so its CPU cost on the Pi and the numbers of real remote viewers are not measured.
+- The per-viewer log (Section 2.7) ran on the Pi with four tabs of one laptop (T57); viewers on other devices (a phone) and its CPU cost on the Pi were not measured.
+- Several players were tried only on a laptop with a synthetic stream and constant-rate limiters (T61, T62, one run each, Section 4.9): the estimates of players that share a link add up to 133-139 % of it and their levels were uneven. Not tried: the Pi with a `tc` class for each viewer address, a phone, a link just below the demand, runs longer than two minutes.
 
 ## 9. Who did what
 

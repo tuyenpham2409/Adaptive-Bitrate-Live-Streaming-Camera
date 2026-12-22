@@ -1,0 +1,14 @@
+test,run,viewer,link_kbps,levels_seconds,switches,stalls,min_buffer_s,mean_estimate_kbps,note
+T61,1 viewer on a shared link,1,2200,540p:74,0,0,1.49,2124,
+T61,3 viewers on a shared link of 6600,1,6600 shared,540p:74,0,0,2.34,2775,fair share 2200; sum of the estimates 8772 = 133 % of the link
+T61,3 viewers on a shared link of 6600,2,6600 shared,540p:74,0,0,2.46,2701,
+T61,3 viewers on a shared link of 6600,3,6600 shared,540p:74,0,0,2.41,3296,
+T61,3 viewers on a shared link of 7500,1,7500 shared,720p:67 540p:7,1,0,2.34,4557,fair share 2500; sum of the estimates 10390 = 139 % of the link
+T61,3 viewers on a shared link of 7500,2,7500 shared,540p:74,0,0,2.46,2902,
+T61,3 viewers on a shared link of 7500,3,7500 shared,540p:74,0,0,2.41,2931,
+T62,3 viewers each on its own link,1,1000,360p:41,0,0,4.23,983,from the 30th second to the 71st
+T62,3 viewers each on its own link,2,2200,540p:41,0,0,3.83,2130,
+T62,3 viewers each on its own link,3,6000,720p:41,0,0,2.65,5640,
+T62,links of viewers 1 and 3 swapped at 78 s,1,1000 to 6000,360p to 540p after 8 s to 720p after 11 s,2,0,4.24,,50 s after the swap
+T62,links of viewers 1 and 3 swapped at 78 s,2,2200 unchanged,540p throughout,0,0,3.83,,no reaction
+T62,links of viewers 1 and 3 swapped at 78 s,3,6000 to 1000,720p to 540p after 5 s to 360p after 7 s,2,2,0.65,,the link fell six times at once

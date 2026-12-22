@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Several players on test links</title>
+<style>body{margin:0;background:#111;color:#ddd;font:13px/1.5 monospace}iframe{border:0;background:#000}#f{display:flex;gap:4px}pre{margin:8px}</style>
+<div id="f"></div>
+<pre id="out">starting ...</pre>
+<script>
+// /__e2e/viewers.html?mode=shared|perclient[&n=3][&cap=6600]   (served by serve_perclient.py)
+//   mode=shared:    every player uses /hls/master.m3u8, so all of them share the one limiter; cap (kbit/s) only prints the share
+//   mode=perclient: player i uses /hls/c<i>/master.m3u8, one limiter each (set with /__rate?client=c<i>&kbps=N)
+// The summary counts the rows of each player from its 30th second on (start-up left out), every 5 s.
+const q = new URLSearchParams(location.search), mode = q.get('mode') || 'shared', n = +(q.get('n') || 3), cap = +(q.get('cap') || 0);
+const frames = [];
+for (let i = 0; i < n; i++) {
+  const f = document.createElement('iframe'); f.width = 480; f.height = 700;
+  const src = mode === 'perclient' ? '/hls/c' + (i + 1) + '/master.m3u8' : '/hls/master.m3u8';
+  f.src = '/?abr=custom&sync=3&rc=0&rep=0&src=' + encodeURIComponent(src);
+  document.getElementById('f').appendChild(f); frames.push(f);
+}
+function stats(w) {
+  const all = w.abrLog || [], L = all.filter(r => +r.t_s >= 30);
+  if (!L.length) return null;
+  const lv = {}; L.forEach(r => lv[r.level] = (lv[r.level] || 0) + 1);
+  const est = L.map(r => +r.est_kbps), last = all[all.length - 1];
+  return { now: last.level, lv, sw: L.filter((r, i, a) => i && r.level !== a[i - 1].level).length, stalls: +last.stalls - +L[0].stalls,
+           minBuf: Math.min(...L.map(r => +r.buffer_s)).toFixed(2), est: Math.round(est.reduce((a, b) => a + b, 0) / est.length) };
+}
+setInterval(() => {
+  let sum = 0, txt = 'mode ' + mode + (cap ? ', shared link ' + cap + ' kbit/s' : '') + '\n';
+  frames.forEach((f, i) => {
+    const s = stats(f.contentWindow);
+    if (!s) { txt += 'viewer ' + (i + 1) + ': waiting for 30 s of rows\n'; return; }
+    sum += s.est;
+    txt += 'viewer ' + (i + 1) + ': now ' + s.now + ' | levels ' + Object.entries(s.lv).map(e => e[0] + ':' + e[1]).join(' ') + ' | switches ' + s.sw +
+           ' | stalls ' + s.stalls + ' | min buffer ' + s.minBuf + ' s | mean estimate ' + s.est + ' kbit/s\n';
+  });
+  txt += 'sum of the mean estimates ' + sum + ' kbit/s' + (cap ? ' = ' + Math.round(100 * sum / cap) + ' % of the shared link' : '') + '\n';
+  document.getElementById('out').textContent = txt;
+}, 5000);
+</script>
