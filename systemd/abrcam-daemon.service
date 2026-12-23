@@ -13,5 +13,20 @@ RestartSec=2
 WatchdogSec=15
 TimeoutStopSec=10
 
+# Week 7 hardening (systemd-analyze security: 9.2 UNSAFE -> 6.9 MEDIUM). Tried on the Pi 4 with camera, microphone, API,
+# telemetry (vcgencmd, ss), camera controls and snapshot: all unchanged. The daemon only writes to /dev/shm.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+
 [Install]
 WantedBy=multi-user.target

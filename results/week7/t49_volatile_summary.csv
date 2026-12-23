@@ -1,0 +1,4 @@
+run,seconds,stalls,empty_buffer_s,mean_level_kbps,pct360,pct540,pct720,switches,latency_med_s,latency_p95_s,min_buffer_s,overreach_pct,underuse_pct
+Hybrid_base,476,1,0,915,74.6,24.4,1.1,29,4.77,5.04,0.26,16.0,5.3
+Hybrid_responsive,481,3,2,1086,64.4,29.1,6.4,42,4.17,5.5,0.03,19.3,3.5
+MLP,481,9,7,1389,50.9,30.4,18.7,41,4.49,5.42,0.03,25.8,1.5

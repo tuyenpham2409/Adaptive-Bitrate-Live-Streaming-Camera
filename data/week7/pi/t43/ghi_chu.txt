@@ -1,0 +1,12 @@
+MANG (theo nguoi dung): T42-T45 chay o QUAN CA PHE tren Wi-Fi cong cong cua quan; T33 (Pi cu, 14/12) chay o NHA tren Wi-Fi nha. Luc do ngay 19/12: Pi va laptop cung noi 5 GHz kenh 48 (80 MHz), tin hieu -55 dBm, toc do lien ket 433 Mbit/s, tx failed 1/798 nghin goi; kenh 48 chi thay mang dang dung.
+T43: lan chay lai cua T42, trang tai moi (Ctrl+Shift+R) + Clear Log, ngay 19/12/2026. Pi 192.168.1.212, cung cau hinh nhu T42 (daemon jpeg_decoder = sw).
+tc: sudo scripts/tc_steps.sh wlan0 60 chay nen tren Pi tu 13:00:14 den 13:09:14, tu go gioi han (wlan0 ve fq_codel). Nguoi xem: Chrome tren laptop 192.168.1.148, ?abr=custom&sync=3&rc=0.
+Dieu kien bat dau dung: nginx cho thay sau khi tai lai trinh phat tai don 3 segment (seg01863-01865) roi moi giay 1 segment => do tre ~3 s; log: do tre dau 2,8-3,3 s, buffer 2,3-2,6 s (nhu T33).
+
+Ket qua (tools/abr_run_summary.py, results/week7/t43_summary*.csv, fig_t43_new_pi.png):
+  2 stall (ca hai o buoc 1,2 Mbit/s luc tang, 13:05:30-13:05:33), buffer toi thieu 0,07 s, 14 lan doi rendition (T33: 4), do tre trung vi 3,21 s (sau stall 4,0 s, khong ve lai 3 s).
+  Xuong 540p sau 4 s, xuong 360p sau 4 s, len 540p sau 8 s, len 720p sau 7 s. KHONG dat tieu chi "0 stall, 4 lan doi" cua T33.
+
+Hai hien tuong:
+  1) Bat on o buoc 5 Mbit/s: 720p <-> 540p luan phien 5 lan (13:01:58, 13:02:06, 13:07:17, 13:07:27, 13:07:29, 13:07:45 ...). Duong truyen nhieu hon T33 va T42: mau bang thong tung segment co gia tri thap 1914, 1790, 929, 788, 2849 kb/s (T33 va T42 khong co mau thap nhu vay) => dao dong Wi-Fi, khong phai Pi (daemon 0 stall, khong canh bao, kernel khong ghi gi, segment ra deu 1/giay).
+  2) Stall o 13:05:28-13:05:33: tai 13:05:30 trinh phat xin seg02201 o 720p ngay sau seg02201 o 360p (nhay thang 360p -> 720p khong qua 540p), tai mat ~3 s tren duong 1,15 Mbit/s, buffer cao 2,3 -> 0,07 s, roi ve 360p. Phat lai chuoi mau bang thong qua HybridCore (gjs) KHONG tai hien: loi chi len tung bac mot. Nguyen nhan co kha nang (co che da xac nhan trong ma, tac nhan kich hoat chua xac nhan): khi hls.js gap loi tai, error-controller tim muc thay the bang vong (i + loadLevel) % so_muc, tu muc 0 ung vien dau tien la muc cao nhat (720p), roi gan hls.nextAutoLevel; bo dieu khien cu nhan moi gia tri. Da them lop bao ve trong web/hybrid_abr.js (chi nhan muc ep thap hon hoac bang, bo qua ep tang) + test trong tests/test_abr_port.js; test moi that bai tren ma cu, qua tren ma moi. CHUA kiem chung tren Pi/trinh duyet that.

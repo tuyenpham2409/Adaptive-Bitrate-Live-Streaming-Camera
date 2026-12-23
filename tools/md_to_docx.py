@@ -69,9 +69,9 @@ def add_table(doc, rows):
             cells[i].text = ""
             add_inline(cells[i].paragraphs[0], r[i] if i < len(r) else "", size=9)
     # column widths in proportion to the longest text of each column (so ID / Week columns stay narrow)
-    total = 17.0
+    total = 17.0                          # A4 width 21.0 cm minus 2 x 2.0 cm margins
     lens = [max(len(re.sub(r"[*`]", "", (r[c] if c < len(r) else ""))) for r in rows) for c in range(ncol)]
-    weights = [max(min(n, 70), 11) ** 0.8 for n in lens]
+    weights = [max(min(n, 70), 18) ** 0.8 for n in lens]
     widths = [total * w / sum(weights) for w in weights]
     t.autofit = False
     for c, w in enumerate(widths):
@@ -96,12 +96,13 @@ def convert(md_path, out_path):
     lines = open(md_path, encoding="utf-8").read().splitlines()
     doc = Document()
     sec = doc.sections[0]
-    sec.left_margin = sec.right_margin = Cm(2.2)
-    sec.top_margin = sec.bottom_margin = Cm(2.0)
+    sec.page_width, sec.page_height = Cm(21.0), Cm(29.7)       # A4 (python-docx defaults to Letter); the printed copy is A4
+    sec.left_margin = sec.right_margin = Cm(2.0)
+    sec.top_margin = sec.bottom_margin = Cm(1.8)
     normal = doc.styles["Normal"]
     normal.font.name = "Calibri"
-    normal.font.size = Pt(11)
-    normal.paragraph_format.space_after = Pt(6)
+    normal.font.size = Pt(10.5)
+    normal.paragraph_format.space_after = Pt(5)
     for name, size in (("Heading 1", 16), ("Heading 2", 13), ("Heading 3", 11.5)):
         st = doc.styles[name]
         st.font.name = "Calibri"
@@ -130,7 +131,7 @@ def convert(md_path, out_path):
             cap, rel = m.group(1), m.group(2)
             path = os.path.normpath(os.path.join(base, rel))
             if os.path.exists(path):
-                doc.add_picture(path, width=Cm(14.5) if "uml" not in rel else Cm(11))
+                doc.add_picture(path, width=Cm(13.5) if "uml" not in rel else Cm(10.5))
                 doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 doc.paragraphs[-1].paragraph_format.keep_with_next = True
             else:

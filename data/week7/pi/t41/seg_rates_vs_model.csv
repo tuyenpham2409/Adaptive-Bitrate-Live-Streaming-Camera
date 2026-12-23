@@ -1,0 +1,4 @@
+rendition,segments,mean_kbps,systemc_v4_kbps,error_vs_model_pct,t31_old_pi_kbps,diff_vs_t31_pct
+360p,63,620.2,609,1.8,622.1,-0.3
+540p,63,1421.2,1432,-0.8,1422.7,-0.1
+720p,63,2721.8,2766,-1.6,2723.1,-0.0

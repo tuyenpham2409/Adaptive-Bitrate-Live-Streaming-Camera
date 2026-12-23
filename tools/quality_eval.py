@@ -13,6 +13,8 @@ Usage: python3 quality_eval.py ref.mkv --encoders h264_v4l2m2m,libx264 --out res
 """
 import argparse, json, os, re, subprocess, sys, tempfile, time
 
+# The ladder of week 4 (T21, data/week4/pi/t21): 360p at 500k. The final ladder has 360p at 400k (config.json), so the
+# 40.1 dB PSNR of T21 belongs to 500k; change the last entry to 400 and measure again for the final ladder.
 LADDER = [(1280, 720, 2500), (960, 540, 1200), (640, 360, 500)]
 
 

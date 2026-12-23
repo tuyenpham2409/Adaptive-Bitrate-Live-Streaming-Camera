@@ -96,7 +96,8 @@ class TestWeek5MockDaemonE2E(unittest.TestCase):
             )
             with urllib.request.urlopen(req, timeout=2) as r:
                 osd_res = json.loads(r.read())
-                self.assertTrue(osd_res["ok"])
+                # the overlay exists only with the clockoverlay plugin (not installed on every Pi image)
+                self.assertEqual(osd_res["ok"], health["osd_available"])
                 self.assertFalse(osd_res["osd_enabled"])
 
             # 3. Live 720p JPEG snapshot from appsink

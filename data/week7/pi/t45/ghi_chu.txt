@@ -1,0 +1,8 @@
+MANG (theo nguoi dung): T42-T45 chay o QUAN CA PHE tren Wi-Fi cong cong cua quan; T33 (Pi cu, 14/12) chay o NHA tren Wi-Fi nha. Luc do ngay 19/12: Pi va laptop cung noi 5 GHz kenh 48 (80 MHz), tin hieu -55 dBm, toc do lien ket 433 Mbit/s, tx failed 1/798 nghin goi; kenh 48 chi thay mang dang dung.
+T45: bai quet tc 9 x 60 s voi ?abr=custom&sync=4&rc=0 (muc tieu tre ~4 s, buffer lon hon ~1 s). Pi 192.168.1.212, hybrid_abr.js co lop bao ve, cung cau hinh T42-T44.
+Trang mo 13:30:12: tai don 4 segment (03652-03655) roi 1/giay. tc: 13:30:40-13:38:41 (tc_steps.sh wlan0 60, xong, wlan0 ve fq_codel). CSV tai luc 13:41 (gom ca 2 phut sau bai quet; abr_run_summary tu cat theo cua so tc).
+
+Ket qua: 1 stall, 4 lan doi rendition dung mau T33 (xuong 540p sau 5 s, xuong 360p sau 5 s, len 540p sau 9 s, len 720p sau 8 s), do tre trung vi 4,40 s (T33: 3,35 s), buffer toi thieu 0,06 s.
+Stall duy nhat: 13:35:30-13:35:33, buoc 700 kbit/s, dang 360p: buffer 2,78 -> 0,06 trong 3 s, mot segment 360p cham ~3 s (frag 206 kb/s). 360p can ~620 kb/s tren duong 665 kb/s hieu dung (~93 %): bien chi ~8 % nen mot lan giat la du de stall. Pi: daemon 0 stall, khong canh bao; nginx 0 phan hoi loi; chi 2 lan xin lai segment o muc khac, ca hai la len tung bac.
+Lop bao ve "muc ep tang" khong lien quan o lan nay (khong co nhay 2 bac).
+Luu y phia laptop: bo dem dropped frames cua trinh duyet tang deu 15 -> 318 (~33 khung/phut, ngay tu dau), trong khi T42-T44 chi 3-9 ca bai. Khong lien quan Pi; co the may xem dang ban hoac tab bi gioi han; co the la nguon gay nhieu them.

@@ -1,0 +1,5 @@
+phase,samples,seconds,undervolt_now,freq_cap_now,throttled_now,hwmon_uv,core_v_min,core_v_mean,core_v_max,temp_mean,temp_max,arm_mhz_mean,arm_mhz_min,cpu_mean,cpu_max,load1_max,wlan_tx_kbps_mean
+,152,308,0,0,0,0,0.85,0.913,0.916,31.5,33.1,1764,900,22.8,35.1,2.13,0
+T51_bench_smoke,63,128,0,0,0,0,0.85,0.899,0.916,31.3,35.5,1524,600,23.6,52.6,1.44,1
+T51_capture,667,1356,0,0,0,0,0.85,0.909,0.916,34.6,40.4,1691,600,38.8,89.7,5.0,110
+T52_all_renditions,105,213,0,0,0,0,0.85,0.91,0.916,31.7,33.1,1742,900,23.4,31.3,2.36,0

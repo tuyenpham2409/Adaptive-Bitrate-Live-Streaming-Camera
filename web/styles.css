@@ -226,3 +226,29 @@ input[type="range"] {
 .toggle-row:last-child { border-bottom: none; }
 .muted { color: var(--muted); font-size: 12px; }
 .hidden { display: none !important; }
+
+/* ---- live session log (web/logview.js) ---- */
+.log-card { max-width: 1440px; margin: 0 auto 20px; }
+.log-tools { display: flex; align-items: center; gap: 12px; font-weight: 400; font-size: 12px; color: var(--muted); }
+.log-tools label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+.log-table { font: 11.5px/22px ui-monospace, monospace; }
+.log-scroll { position: relative; height: 330px; overflow: auto; background: #0d121c; outline: none; }
+#log-rows { position: absolute; left: 0; right: 0; top: 0; }
+.lr { display: grid; grid-template-columns: 46px 70px 50px 66px 68px 68px 56px 62px 52px 52px 52px 82px 82px 52px 52px 420px 54px 84px 86px 44px 50px 36px 64px; height: 22px; white-space: nowrap; padding: 0 12px; min-width: 1772px; }   /* = sum of the 23 columns + 2 x 12 px padding */
+.lr span { overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+.lh { background: var(--panel-alt); color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); overflow-x: hidden; min-width: 0; }   /* header follows the rows: logview.js copies scrollLeft */
+.lr.ev { background: rgba(56, 189, 248, 0.10); color: var(--accent); }
+.lr.stall { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+.log-table { overflow: hidden; }          /* the rows (.log-scroll) are the only horizontal scroller; a second one let header and rows drift apart */
+
+/* ---- viewers table (web/clients.js) ---- */
+.viewers-wrap { overflow-x: auto; background: #0d121c; }
+table.viewers { border-collapse: collapse; width: 100%; font: 11.5px/22px ui-monospace, monospace; white-space: nowrap; }
+table.viewers th { text-align: left; background: var(--panel-alt); color: var(--muted); font-weight: 600; padding: 0 10px; border-bottom: 1px solid var(--border); }
+table.viewers td { padding: 0 10px; }
+table.viewers tr.me { color: var(--accent); }
+table.viewers tr.idle { color: var(--muted); opacity: .6; }
+table.viewers tr.warn td { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+.log-why { padding: 8px 14px; font-size: 12.5px; line-height: 1.5; border-bottom: 1px solid var(--border); background: var(--panel-alt); }
+.log-why b { color: var(--accent); }
+.log-why .warn { color: #fca5a5; font-weight: 600; }

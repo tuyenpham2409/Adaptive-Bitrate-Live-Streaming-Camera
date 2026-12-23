@@ -5,6 +5,9 @@
   const sync = parseInt(q.get('sync') || '3', 10);
   // Default to custom Hybrid ABR in Week 5 (?abr=default switches back to hls.js built-in ABR)
   let abrMode = q.get('abr') === 'default' ? 'default' : 'custom';
+  // Experimental (19/12/2026): ?abr=q uses the tabular Q-policy of q_policy.js instead of the Hybrid rules (HybridCore)
+  const useQ = q.get('abr') === 'q' && typeof Q_POLICY !== 'undefined';
+  const useMLP = q.get('abr') === 'mlp' && typeof MLP_POLICY !== 'undefined';   // tiny-MLP RL policy (mlp_policy.js)
   let abrPreset = q.get('preset') || 'balanced';
   let capSize = q.get('cap') === '1';
   // Week 6: live catch-up. After a stall hls.js plays up to this rate until latency is back at
@@ -25,8 +28,14 @@
   const presetSel = document.getElementById('preset');
   const osdBtn = document.getElementById('osd-btn');
 
+  const MAX_LOG_ROWS = 20000;   // about 5.5 h at 1 row/s; a tab left open for days must not grow without limit
   const log = [];
+  window.abrLog = log;          // the same array, for e2e/run_e2e.py and for debugging in the console
   let lastFragKbps = 0, stalls = 0, switches = 0;
+  // Week 7 (20/12): network quality and the reason of every switch, for the session log (describe() in hybrid_abr.js)
+  let lastTtfbMs = '-', lastLoadPct = '-', lastInfo = null, lastSwitchWhy = '', lastSwitchWhyAt = 0, prevLevelLabel = null;
+  // waiting for the next segment (20/12, evening): rendition of the newest downloaded segment, and the start of the request that is open now
+  let lastDlLevel = '-', reqOpenAt = null;
   let hls = null, t0 = Date.now(), status = 'connecting…';
   let lastFragAt = Date.now(), reconnects = 0, rcTimer = null;
   let osdEnabled = true;
@@ -57,7 +66,7 @@
   }
 
   function startPlayer() {
-    lastFragAt = Date.now();
+    lastFragAt = Date.now(); reqOpenAt = null; lastDlLevel = '-';
     if (hls) { hls.destroy(); hls = null; }
     if (!Hls.isSupported()) {
       v.src = src;
@@ -79,7 +88,9 @@
         preset: abrPreset,
         rememberBw: true,
         capToPlayerSize: capSize,
-        postAppendBuffer: true
+        postAppendBuffer: true,
+        coreFactory: useQ ? (bws) => new HybridAbr.QCore(bws, Q_POLICY) : (useMLP ? (bws) => new HybridAbr.MLPCore(bws, MLP_POLICY) : null),
+        onDecision: (info, d) => { lastInfo = info; if (d.target !== d.level && info.why) { lastSwitchWhy = info.why; lastSwitchWhyAt = Date.now(); } }
       });
     }
     hls = new Hls(cfg);
@@ -100,17 +111,22 @@
       mk('Auto', -1);
       hls.levels.forEach((l, i) => mk((l.height || '?') + 'p', i));
       paintLevels();
-      v.play().catch(() => {});
+      v.play().catch(() => { console.warn('autoplay blocked: press play'); });
     });
 
     hls.on(Hls.Events.LEVEL_SWITCHED, () => { switches++; paintLevels(); });
+    hls.on(Hls.Events.FRAG_LOADING, (_, d) => { if (!d.frag.type || d.frag.type === 'main') reqOpenAt = Date.now(); });   // a segment request is open from here
     hls.on(Hls.Events.FRAG_LOADED, (_, d) => {
-      lastFragAt = Date.now();
+      lastFragAt = Date.now(); reqOpenAt = null;
+      const lv = hls.levels && hls.levels[d.frag.level]; lastDlLevel = lv ? lv.height + 'p' : '-';        // what the downloader is on; the picture follows after the buffer
       const s = d.frag.stats, ms = s.loading.end - s.loading.start;
       if (ms > 0) lastFragKbps = Math.round(s.loaded * 8 / ms);
+      lastTtfbMs = s.loading.first >= s.loading.start && s.loading.first > 0 ? Math.round(s.loading.first - s.loading.start) : '-';   // time to first byte
+      lastLoadPct = ms > 0 && d.frag.duration > 0 ? Math.round(100 * ms / (d.frag.duration * 1000)) : '-';   // download time / playing time of the segment
     });
     hls.on(Hls.Events.ERROR, (_, d) => {
       if (d.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) stalls++;
+      if (d.details === Hls.ErrorDetails.FRAG_LOAD_ERROR || d.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) reqOpenAt = null;   // that request is over (a retry opens a new one)
       if (!d.fatal) return;
       if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
       reconnect('fatal ' + d.details, 3000);
@@ -127,6 +143,16 @@
     const buf = v.buffered.length ? Math.max(0, v.buffered.end(v.buffered.length - 1) - v.currentTime) : 0;
     const pq = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
     const customOk = abrMode === 'custom' && typeof HybridAbr !== 'undefined';
+    const levelLabel = lvl ? lvl.height + 'p' : '-';
+    let why = '';
+    if (prevLevelLabel !== null && prevLevelLabel !== '-' && levelLabel !== '-' && levelLabel !== prevLevelLabel) {   // the level changed since the last row
+      why = !hls.autoLevelEnabled ? 'manual selection' : (Date.now() - lastSwitchWhyAt < 10000 ? lastSwitchWhy : '');
+      lastSwitchWhy = '';
+    }
+    prevLevelLabel = levelLabel;
+    const info = hls.autoLevelEnabled && customOk ? lastInfo : null;
+    const nz = v => (v === null || v === undefined ? '-' : v);
+    const holdLeft = info && info.last_down_at !== null ? Math.max(0, info.hold - (performance.now() / 1000 - info.last_down_at)) : 0;
     const row = {
       t_s: ((Date.now() - t0) / 1000).toFixed(0),
       clock: new Date().toLocaleTimeString('en-GB'),
@@ -139,9 +165,23 @@
       latency_s: (hls.latency || 0).toFixed(2),
       dropped: pq.droppedVideoFrames || 0,
       stalls, switches,
-      mode: hls.autoLevelEnabled ? (customOk ? 'custom' : 'auto') : 'manual'
+      mode: hls.autoLevelEnabled ? (customOk ? (useQ ? 'q' : (useMLP ? 'mlp' : 'custom')) : 'auto') : 'manual',
+      // added at the END in week 7: old CSV readers use column names and are not affected
+      ttfb_ms: lastTtfbMs,                                        // time to first byte of the last segment (network delay)
+      load_pct: lastLoadPct,                                      // its download time as % of its playing time (over 100: arrives slower than it plays)
+      down_below_kbps: info ? nz(info.down_below) : '-',          // the level is left at once when the estimate is below this
+      up_above_kbps: info ? nz(info.up_above) : '-',              // the next level is considered from this estimate on
+      up_streak: info && info.streak !== null ? info.streak + '/' + info.n_up : '-',   // segments in a row that met the up conditions
+      hold_left_s: info ? holdLeft.toFixed(0) : '-',              // seconds left of the hold after the last down-switch
+      wait_s: ((Date.now() - lastFragAt) / 1000).toFixed(1),      // seconds since the last segment finished (as long as the buffer: the picture stops)
+      req_s: reqOpenAt ? ((Date.now() - reqOpenAt) / 1000).toFixed(1) : '-',   // age of the segment request that is open now; '-' = none (nothing new to ask for)
+      dl_level: lastDlLevel,                                      // rendition of the newest downloaded segment; the picture (level) follows after the buffer
+      why                                                         // reason of the level change in this row (empty otherwise)
     };
     log.push(row);
+    if (log.length > MAX_LOG_ROWS) log.splice(0, log.length - MAX_LOG_ROWS);
+    if (window.logView) window.logView.update();
+    if (window.viewerReport) window.viewerReport.push(row, { reloads: reconnects });     // week 7: multi-viewer log (clients.js); the row itself is not changed
 
     document.getElementById('st-res').textContent = `${row.level} (${row.decoded})`;
     document.getElementById('st-bw').textContent = `${row.est_kbps} kb/s`;
@@ -151,7 +191,8 @@
     document.getElementById('stats').innerHTML =
       `level <b>${row.level}</b> (${row.level_kbps} kb/s) · est <b>${row.est_kbps}</b> kb/s · seg <b>${row.frag_kbps}</b> kb/s<br>` +
       `buf <b>${row.buffer_s}</b> s · lat <b>${row.latency_s}</b> s · drop ${row.dropped} · stalls ${stalls} · sw ${switches} · ${row.mode}` +
-      (reconnects ? ` · reloads ${reconnects}` : '');
+      (reconnects ? ` · reloads ${reconnects}` : '') +
+      (v.paused ? ' · <b>PAUSED: press play</b>' : '') + (v.muted ? ' · muted (speaker icon)' : '');
     document.getElementById('count').textContent = log.length + ' rows';
   }, 1000);
 
@@ -167,6 +208,7 @@
       document.getElementById('t-viewers').textContent = d.viewers != null ? d.viewers : '-';
       backendBadge.textContent = (d.backend || 'GStreamer') + (d.mock ? ' (mock)' : '');
       osdEnabled = !!d.osd_enabled;
+      osdBtn.style.display = d.osd_available === false ? 'none' : '';   // no overlay in the real-camera pipeline
       osdBtn.classList.toggle('on', osdEnabled);
       osdBtn.textContent = 'OSD: ' + (osdEnabled ? 'ON' : 'OFF');
     } catch (_) {
@@ -245,7 +287,7 @@
     a.click();
   };
 
-  document.getElementById('clear').onclick = () => { log.length = 0; stalls = 0; switches = 0; reconnects = 0; };
+  document.getElementById('clear').onclick = () => { log.length = 0; stalls = 0; switches = 0; reconnects = 0; document.getElementById('count').textContent = '0 rows'; if (window.logView) window.logView.reset(); };
 
   // Self-healing (see rcSec above). A live stream never ends, so 'ended' always means a pipeline restart (#EXT-X-ENDLIST).
   // The watchdog covers the other case: playlist or segments stop and hls.js neither errors nor recovers.

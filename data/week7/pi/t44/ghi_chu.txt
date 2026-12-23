@@ -1,0 +1,13 @@
+MANG (theo nguoi dung): T42-T45 chay o QUAN CA PHE tren Wi-Fi cong cong cua quan; T33 (Pi cu, 14/12) chay o NHA tren Wi-Fi quan ca phe. Luc do ngay 19/12: Pi va laptop cung noi 5 GHz kenh 48 (80 MHz), tin hieu -55 dBm, toc do lien ket 433 Mbit/s, tx failed 1/798 nghin goi; kenh 48 chi thay mang dang dung.
+T44: lan chay thu ba, hybrid_abr.js co lop bao ve "bo qua muc hls.js ep tang" (cai len Pi 13:15:44), trang tai lai 13:17:09 (Ctrl+Shift+R). Pi 192.168.1.212, cung cau hinh T42/T43.
+tc: tc_steps.sh wlan0 60, 13:17:47-13:26:47 (xong, wlan0 ve fq_codel). Dieu kien bat dau dung: tai don 3 segment roi 1/giay; log: do tre dau 3,3-3,6 s, buffer 2,4-2,7 s.
+Ghi chu: script tu dong dau tien bi loi bien ($SP khong co trong script) nen khong bat tc; bat tc bang tay sau khi kiem tra nginx.
+
+Ket qua: 3 stall, buffer toi thieu 0,07 s, do tre trung vi 3,49 s, 7 lan doi rendition (bo dem cua trang: 9). Nua dau (0-300 s) sach nhu T33 (khong stall, buffer toi thieu 1,41 s, do tre 3,3-3,4 s).
+Cac stall:
+  a) 13:23:53-55 (t=368 s, buoc 2,5 Mbit/s luc tang): len 540p luc buffer 2,6 s, segment 540p dau tien mat >3 s (frag ~2,4 Mbit/s nhung buffer 2,58 -> 0,07), ve 360p. Co the do TCP cua segment dau tien sau khi doi muc cham vi hang doi tbf nong (latency 400 ms = ~125 KB o 2,5 Mbit/s): chua do.
+  b) 13:26:41 va 13:26:43 (t=534, 536 s, buoc cuoi KHONG gioi han, dang 720p): mot segment 720p chi duoc 967 kb/s (~2,8 s) trong khi cac segment truoc 6-12 Mbit/s => dao dong Wi-Fi quan ca phe, khong lien quan tc hay Pi (daemon 0 stall, khong canh bao, nginx khong co phan hoi loi).
+Loi T43 (nhay thang 360p -> 720p) KHONG tai dien: 6 lan xin lai segment o muc khac deu la doi tung bac. Khong the chung minh lop bao ve co tac dung (tac nhan chua biet, xay ra hiem).
+Mau chuyen rendition: xuong 540p sau 4 s, xuong 360p sau 4 s, len 540p sau 6 s, len 720p sau 7 s (T33: 4/4/6/6).
+
+So sanh 4 lan do tren Pi nay: T33 (cu, o nha): 0 stall; T42: 0 stall (nhung buffer lech +2,3 s); T43: 2 stall, 14 lan doi; T44: 3 stall, 7 lan doi. Trinh phat chi giu ~2,5 s buffer (sync=3, segment 1 s) nen mot segment cham 3 s la du de stall.

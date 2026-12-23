@@ -47,7 +47,7 @@ a USB microphone or the webcam's own. Device names are discovered automatically.
 `install.sh` installs the GStreamer / V4L2 / Nginx packages, copies `daemon/config.json` to `/etc/abrcam/config.json`
 (an existing file is kept), copies `web/` to `/var/www/abrcam`, creates a self-signed certificate and the Basic-Auth
 user, and enables `abrcam-daemon.service` for the user who ran `sudo` (it points at the checkout, so keep the folder).
-Without arguments the web login is `admin` / `abrcam2026`: **always pass your own password**.
+Without a password argument `install.sh` generates a random one and prints it once (step 3 of its output): write it down. The repo is public, so it has no default password. To change it later: `sudo ./scripts/setup_tls_auth.sh admin 'new-password'`.
 Then open `https://abr-cam.local/` (or the Pi's IP) and accept the certificate warning. The stream starts at boot, with no login on the Pi.
 
 ### Player URL options
@@ -55,6 +55,7 @@ Then open `https://abr-cam.local/` (or the Pi's IP) and accept the certificate w
 | Option | Meaning |
 |---|---|
 | `?abr=default` | hls.js built-in ABR instead of the Hybrid controller (default `custom`) |
+| `?abr=q` | experimental: tabular Q-learning policy (`web/q_policy.js`, trained in `models/abr_ml_bench.py`) instead of the Hybrid rules; falls back to Hybrid if the ladder differs from the training ladder by more than 15 % |
 | `&preset=low_latency\|balanced\|quality` | Hybrid presets (default `balanced`, `buf_up` = 1.1 s) |
 | `&sync=3` | live sync of 3 segments (about 3.2 s latency); 2 stalls in our tests |
 | `&catchup=1` | disable live catch-up (default plays up to 1.1x after a stall) |
@@ -62,7 +63,7 @@ Then open `https://abr-cam.local/` (or the Pi's IP) and accept the certificate w
 | `&src=URL` | other master playlist; `&cap=1` limits the rendition to the player size |
 
 The page shows level, bandwidth estimate, buffer, latency, stalls, switches and Pi telemetry (CPU, temperature), and
-can download its log as CSV (the input of `tools/abr_run_summary.py`).
+can download its log as CSV (the input of `tools/abr_run_summary.py`). Below the player the **Session log** panel shows the same rows live (newest at the bottom, "follow" keeps it scrolled, "events only" lists the rendition changes and stalls; all 20 000 rows stay fast because only the visible ones are drawn). The panel has its own **Download CSV** and **Clear Log**, which do exactly what the buttons of the Stream Diagnostics card do; the **Log** button in the toolbar hides the panel. Since 20/12 every row also holds the network quality (`ttfb_ms`: time to first byte of the last segment; `load_pct`: its download time as a percentage of its playing time, over 100 means it arrives slower than it plays) and what the Hybrid controller will do (`down_below_kbps`: the level is left at once when the estimate falls below this, BANDWIDTH of the level / 0.9; `up_above_kbps`: the next level is considered from this estimate on, BANDWIDTH of the next level / 0.85; `up_streak`: segments in a row that met the up conditions, 3 are needed; `hold_left_s`: seconds left of the 6 s hold after a down-switch; `why`: the reason, filled in the row where the level changed). A line above the table says the same in words. Three more columns show what the player is waiting for: `wait_s` (seconds since the last segment finished; as long as `buffer_s` and the picture stops), `req_s` (age of the segment request that is open now, `-` when none is) and `dl_level` (rendition of the newest downloaded segment: it leads `level` by about the buffer, because a switch shows on the screen only after the video ahead has played; an up-switch also needs the 6 s hold after a down-switch and 3 good segments in a row). The new columns are at the end of the CSV, the old ones are unchanged; `?abr=q`, `?abr=mlp` and the hls.js default show `-` for the thresholds.
 
 ### Configuration `/etc/abrcam/config.json`
 
@@ -76,12 +77,18 @@ GOP 30); `daemon/config_single720.json` is the single-bitrate baseline used in T
 | `jpeg_decoder` | `sw` (default): CPU `jpegdec`; `hw`: V4L2 `v4l2jpegdec`, which stalled the pipeline every 10-30 min on our board (T40) |
 | `stall_timeout_s` | restart when a pipeline stage delivers no buffer for this long (default 5, week 7) |
 | `camera_controls` | V4L2 controls applied at every start, e.g. `{"exposure_dynamic_framerate": 0}` |
+| `content_aware` | content-aware bitrate (week 7), see below. `{"enabled": true, "adapt": ["720p", "540p", "360p"], "min_ratio": {"720p": 0.4, "540p": 0.4, "360p": 0.65}, "quiet_pct": 0.3, "busy_pct": 3.0, "hold_s": 3.0}` |
 | `video_device`, `audio_device` | `auto` or an explicit device (`/dev/video0`, `plughw:CARD=...`) |
+
+### Content-aware bitrate (week 7)
+
+A quiet scene needs fewer bits than a busy one for the same picture. With `"content_aware": {"enabled": true}` (on in `daemon/config.json`, off in `config_single720.json`, which is the single-bitrate baseline; `install.sh` does not overwrite an existing `/etc/abrcam/config.json`) the daemon taps the decoded video (10 frames/s, 160x90 gray), computes the share of pixels that changed (`activity_pct`) and sets the target bitrate of every encoder in `adapt` between its floor (`min_ratio` x its configured rate: 720p 2500 -> 1000, 540p 1200 -> 480, 360p 400 -> 250 kbit/s) and its configured rate: up at once, down only after `hold_s` seconds of calm and in steps of a third of the range per second. No motion data for 3 s means full bitrate. `quiet_pct` / `busy_pct` are the activity at which the rate is lowest / full: read `activity_pct` in `GET /api/health` (`content_aware` block) with the scene still and with somebody moving, and set them for your room (a flickering light or a busy background raises the quiet level; the controller then simply stays near the full rate). The floors come from measured quality curves of a quiet and a busy scene for each rendition (`tools/content_probe.py`, `docs/final_report.md` Section 4.5); `min_ratio` is a number for all or a dict per rendition. The playlist keeps the declared `BANDWIDTH`, so the player's ABR is unchanged. The change uses only the encoder control `video_bitrate`: sending the GOP controls too inserts an extra keyframe and `hlssink2` then cuts a 0.03 s segment (measured, see `docs/final_report.md` Section 4.4).
 
 ### REST API (through Nginx at `/api/`, same login)
 
-`GET /api/health`, `GET /api/telemetry` (CPU, temperature, throttling, RSS, RAM disk, viewers, restarts, stalls, per-stage flow),
-`GET/POST /api/camera/controls` (allow-listed V4L2 controls), `POST /api/osd`, `GET /api/snapshot` (JPEG taken before the decoder, no CPU), `POST /api/restart`.
+`POST` bodies must be JSON with `Content-Type: application/json` and, when the browser sends an `Origin`, it must match the host (a cross-site form cannot restart the pipeline). `GET /api/health`, `GET /api/telemetry` (CPU, temperature, throttling, RSS, RAM disk, viewers, restarts, stalls, per-stage flow),
+`GET/POST /api/camera/controls` (allow-listed V4L2 controls), `POST /api/osd` (clock overlay: only in the `--mock` pipeline; the real-camera pipeline has none and answers `ok: false`), `GET /api/snapshot` (JPEG taken before the decoder, no CPU), `POST /api/restart`.
+Week 7, several viewers: `POST /api/clientlog` (each open page sends its player numbers every 5 s; `?rep=0` turns it off), `GET /api/clients` (latest row of every viewer, shown in the **Viewers** table under the session log) and `GET /api/clients.csv` (every row of every viewer, daemon clock, in `/dev/shm/abrcam_clients.csv`, capped at 20 MB; `client_log` in the configuration).
 
 ## Develop on a laptop (no Pi)
 
@@ -104,6 +111,9 @@ GOP 30); `daemon/config_single720.json` is the single-bitrate baseline used in T
 | Segment rate per rendition | `scripts/seg_rates.sh 60 > seg_rates.csv` | Pi |
 | One-hour soak | `scripts/soak_log.sh out.csv 3600`, then `python3 tools/stability_report.py out.csv` | Pi |
 | Stall causes | `python3 tools/stall_summary.py /dev/shm/abrcam_stalls.jsonl` | Pi |
+| FFmpeg against GStreamer on the same job (CPU, memory, frame rate, segments) | `sudo python3 tools/bench_pipeline.py --sequence ffmpeg-4a,gstreamer,ffmpeg-1a,gstreamer --duration 150 --out DIR` (stops and restarts the daemon service) | Pi, camera |
+| Supply voltage and throttling | `abrcam-powerlog.service` writes `/var/log/abrcam/power_log.csv`; `python3 tools/power_summary.py` | Pi |
+| Content-aware bitrate curves per rendition | `python3 tools/content_probe.py cap.mkv --out DIR --size 960x540 --tag 540p --rates 300,500,700,900,1200` | Pi, a camera recording |
 | Viewers, A/V sync, frames, quality | `tools/viewer_load.py`, `av_sync.py`, `frame_stats.py`, `quality_eval.py` | see `docs/week4_runbook.md` |
 
 Step-by-step board plans: `docs/week4_runbook.md`, `docs/week6_runbook.md`, final checks `docs/final_checklist.md`. Demo script: `docs/DEMO.md`.
@@ -132,9 +142,9 @@ Recovery layers: GstBus error or EOS and a silent stage (5 s) or a playlist olde
 ## Repository layout
 
     daemon/    abrcam_daemon.py (GStreamer pipeline, REST API, watchdog, flow monitor), config.json, config_single720.json
-    web/       index.html, app.js, styles.css, hybrid_abr.js (ABR controller), vendor/hls.min.js (offline)
+    web/       index.html, app.js, styles.css, hybrid_abr.js (ABR controller), logview.js (live session log), clients.js (per-viewer report and Viewers table), vendor/hls.min.js (offline)
     nginx/ systemd/ scripts/   deployment (install.sh, setup_tls_auth.sh), measurement scripts (tc_steps, seg_rates, soak_log, monitor ...)
-    tools/     analysis: abr_run_summary, stability_report, stall_summary, av_sync, frame_stats, quality_eval, viewer_load
+    tools/     analysis: abr_run_summary, stability_report, stall_summary, av_sync, frame_stats, quality_eval, viewer_load, bench_pipeline (FFmpeg vs GStreamer), power_log / power_summary, content_probe
     models/    UML (PlantUML), SystemC v3/v4, Python ABR models and figure scripts; see models/README.md
     tests/ e2e/ data/ results/ docs/
 

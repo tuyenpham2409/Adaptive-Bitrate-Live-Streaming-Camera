@@ -1,0 +1,3 @@
+T59 (20/12/2026): the files in this folder are excerpts typed from the terminal output of the analysis at about 18:30, taken from the Pi's own logs
+(/var/log/nginx/access.log, /var/log/abrcam/power_log.csv, journalctl). The complete raw logs stay on the Pi. The viewer file /dev/shm/abrcam_clients.csv
+(the other evidence of T57 and T59) lives in RAM and is lost at a reboot: copy it with scp when the Pi is on again.

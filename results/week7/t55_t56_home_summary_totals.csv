@@ -1,0 +1,5 @@
+run,stalls_total,latency_med_s,min_buffer_s,mean_level_kbps,switches,down_540_s,down_360_s,up_540_s,up_720_s
+T33_old_pi_home,0,3.35,1.18,1919,4,4.0,4.0,6.0,6.0
+T43_cafe,2,3.21,0.07,1846,14,4.0,4.0,8.0,7.0
+T55_home_off,0,2.98,0.39,1717,21,0.0,3.0,6.0,5.0
+T56_home_on,0,3.55,1.12,1719,22,0.0,3.0,9.0,10.0

@@ -1,0 +1,5 @@
+Kiem tra duong truyen Wi-Fi quan ca phe, 19/12/2026 ~13:50, luc Pi va laptop ranh (khong stream, chi tab trang cu).
+Lien ket: 5 GHz kenh 48 (80 MHz), -55 dBm ca hai phia, toc do lien ket 433 Mbit/s (Pi), tx failed 1 / 798041 goi. Mang 2,4 GHz xung quanh dong (nhieu AP o kenh 2, 6, 12) nhung 2 may dung 5 GHz.
+Tai len Pi -> laptop, 647 khoi 1 MB lien tiep trong 120 s: trung vi 64 Mbit/s, p5 38 Mbit/s, thap nhat 9 Mbit/s; khoi cham nhat 0,90 s; 12 khoi > 0,5 s; khong khoi nao > 1 s.
+Ping laptop -> Pi, 600 goi cach 0,2 s: mat 1 goi (0,17 %), rtt min 1,6 / trung binh 16,8 / max 147,5 ms, mdev 19,4 ms (dao dong lon so voi min; wlan0 cua Pi dang bat power_save).
+Khong tai hien duoc lan giat >= 3 s trong 2 phut (cac stall o T43-T45 do segment cham 2,8-3 s, xay ra khoang moi 3-5 phut trong luc quet).

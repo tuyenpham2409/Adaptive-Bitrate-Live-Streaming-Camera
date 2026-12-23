@@ -1,0 +1,4 @@
+uptime -s (read at 18:31): 2026-12-20 18:24:16
+journal of this boot: first entry 16:48:46, systemd-timesyncd started 16:48:47
+systemd-timesyncd: Initial clock synchronization to Sun 2026-12-20 18:25:03.78 +07
+The Pi 4 has no real-time clock: after a boot its clock starts from the time saved at the last shutdown until NTP sets it.

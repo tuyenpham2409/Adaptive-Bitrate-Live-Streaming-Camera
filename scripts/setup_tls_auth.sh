@@ -1,10 +1,15 @@
 #!/bin/bash
 # Generate self-signed TLS cert for abr-cam.local and Basic Auth credentials for Nginx.
 # Usage: sudo ./scripts/setup_tls_auth.sh [username] [password]
+# Without a password a random one is generated and printed once (the repo is public, so no default password exists).
 set -euo pipefail
 
 USER_NAME=${1:-admin}
-USER_PASS=${2:-abrcam2026}
+USER_PASS=${2:-}
+if [ -z "$USER_PASS" ]; then
+  USER_PASS=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)
+  echo "No password given: generated one for '$USER_NAME': $USER_PASS   (write it down, it is not stored in clear anywhere)"
+fi
 SSL_DIR=/etc/nginx/ssl
 HTPASSWD=/etc/nginx/.abrcam_htpasswd
 HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "127.0.0.1")
